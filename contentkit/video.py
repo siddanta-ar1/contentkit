@@ -439,7 +439,7 @@ def prepare_voice(recipe, work, log=print):
             words = transcribe(voice, cap.get("model", "small"), cap.get("language"))
             if words:
                 log("captions: faster-whisper word timing")
-                if script and not vo.get("file"):      # synthesised from a known script: trust its spelling
+                if script and (not vo.get("file") or vo.get("exact")):   # known script (ours, or a file made from it)
                     words = snap_to_script(words, script)
         if not words and script:
             words = align_script(script, length)
