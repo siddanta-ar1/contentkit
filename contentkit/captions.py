@@ -12,10 +12,41 @@ from pathlib import Path
 from .fonts import family, is_italic, weight
 
 
-def transcribe(audio, model="small", language=None):
+_MODELS = {}
+
+
+def _model(name):
+    """One WhisperModel per size per process: loading `small` costs seconds, `large-v3-turbo` far more."""
+    if name not in _MODELS:
+        import os
+        from faster_whisper import WhisperModel
+        threads = int(os.environ.get("CONTENTKIT_THREADS") or os.cpu_count() or 4)
+        _MODELS[name] = WhisperModel(name, device="cpu", compute_type="int8", cpu_threads=threads)
+    return _MODELS[name]
+
+
+def _cache_path(audio, model, language):
+    """Sidecar cache next to the media, keyed by its size + mtime + model + language, so re-running
+    captions / textcut / video on an unchanged file skips transcription entirely."""
+    st = Path(audio).stat()
+    key = f"{st.st_size}-{int(st.st_mtime)}-{model}-{language or 'auto'}"
+    return Path(audio).with_name(f".{Path(audio).name}.words.json"), key
+
+
+def transcribe(audio, model="small", language=None, cache=True):
+    """-> [(start, end, word), ...] or None when faster-whisper is missing or fails."""
+    import json
+    cache_file, key = _cache_path(audio, model, language)
+    if cache and cache_file.exists():
+        try:
+            data = json.loads(cache_file.read_text())
+            if data.get("key") == key:
+                return [tuple(w) for w in data["words"]]
+        except (ValueError, KeyError):
+            pass
     try:
         import numpy as np
-        from faster_whisper import WhisperModel
+        import faster_whisper  # noqa: F401
     except ImportError:
         return None
     # Decode with ffmpeg ourselves: faster-whisper's PyAV path breaks on mismatched `av` versions.
@@ -23,8 +54,7 @@ def transcribe(audio, model="small", language=None):
                          capture_output=True, check=True).stdout
     samples = np.frombuffer(pcm, np.int16).astype(np.float32) / 32768
     try:
-        segments, _ = WhisperModel(model, device="cpu", compute_type="int8").transcribe(
-            samples, word_timestamps=True, language=language, vad_filter=True)
+        segments, _ = _model(model).transcribe(samples, word_timestamps=True, language=language, vad_filter=True)
         words = []
         for seg in segments:
             for w in seg.words:
@@ -36,10 +66,45 @@ def transcribe(audio, model="small", language=None):
                     words[-1] = (words[-1][0], w.end, words[-1][2] + text)
                 else:
                     words.append((w.start, w.end, text))
-        return words
     except Exception as exc:  # model download/runtime failure: fall back to script timing
         print(f"warning: transcription failed ({exc}); using script timing")
         return None
+    if cache:
+        try:
+            cache_file.write_text(json.dumps({"key": key, "words": [[round(a, 3), round(b, 3), t] for a, b, t in words]},
+                                             ensure_ascii=False))
+        except OSError:
+            pass  # read-only folder: just don't cache
+    return words
+
+
+def snap_to_script(timed, script):
+    """Keep whisper's word timing but restore the script's spelling.
+
+    When the voice was synthesised from a known script, the script is the truth: whisper mishears local names
+    ("Bharatpur" -> "Bear Report", "Chitwan fog" -> "Shit When Fogged"). Words that match keep their own timing;
+    runs that differ get the script's words spread evenly over the time whisper heard there.
+    """
+    import difflib
+    script_words = script.split()
+    if not timed or not script_words:
+        return timed
+    norm = lambda w: re.sub(r"\W", "", w.lower())
+    sm = difflib.SequenceMatcher(a=[norm(t) for _, _, t in timed], b=[norm(w) for w in script_words], autojunk=False)
+    out = []
+    for tag, i1, i2, j1, j2 in sm.get_opcodes():
+        if tag == "equal":
+            out += [(timed[i1 + k][0], timed[i1 + k][1], script_words[j1 + k]) for k in range(i2 - i1)]
+        elif j2 > j1:
+            if i2 > i1:
+                start, end = timed[i1][0], timed[i2 - 1][1]
+            else:  # script words whisper didn't hear at all: fit them into the gap
+                start = timed[i1 - 1][1] if i1 > 0 else timed[0][0]
+                end = timed[i1][0] if i1 < len(timed) else start + 0.3 * (j2 - j1)
+            end = max(end, start + 0.12 * (j2 - j1))
+            step = (end - start) / (j2 - j1)
+            out += [(start + k * step, start + (k + 1) * step, script_words[j1 + k]) for k in range(j2 - j1)]
+    return out
 
 
 def align_script(text, total, lead=0.1, tail=0.25):

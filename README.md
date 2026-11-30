@@ -29,6 +29,7 @@ upload of client material.
 - [Meme and funny posters](#meme-and-funny-posters)
 - [Footage fixes and meme placement](#footage-fixes-and-meme-placement)
 - [Plan the shoot and the hook](#plan-the-shoot-and-the-hook)
+- [Places from Google Maps](#places-from-google-maps)
 - [Open-source projects inside](#open-source-projects-inside)
 - [Use it from any project (agent skill)](#use-it-from-any-project-agent-skill)
 - [Audio](#audio)
@@ -394,6 +395,20 @@ and Brave encrypt their cookies with the system keyring: install `pip install
 secretstorage` (included in `.[fetch]` / `.[all]`) for `--browser` to read them. For
 YouTube, `fetch` passes your Node.js to yt-dlp as the JavaScript runtime it now needs.
 
+**360° panoramas from 360cities.net.** A `360cities.net/image/…` link downloads as one
+equirectangular JPG (2:1, tagged as a photo sphere), stitched from the site's cube tiles:
+
+```bash
+contentkit fetch "https://www.360cities.net/image/swayambhunath-religious-site-kathmandu-nepal" --out content/job/media
+contentkit fetch "<360cities url>" --pano-width 4000 --out content/job/media   # smaller and faster
+contentkit fetch "<360cities url>" --faces --out content/job/media             # also the 6 cube faces
+```
+
+Full detail is about π × the largest cube face (e.g. 9738×4869). Tiles are cached in
+`~/.contentkit/downloads/pano_tiles`, so an interrupted run resumes. The photos belong to
+their photographers: they're labelled for private use only (or "UNKNOWN") until you license
+them from 360cities.
+
 **When YouTube changes and downloads break.** `fetch` keeps a private yt-dlp in
 `~/.contentkit/tools/yt-dlp` and refreshes it every few days. If a download fails the way an
 outdated yt-dlp fails, it updates to the nightly build and retries, then tries other YouTube
@@ -496,18 +511,99 @@ completion, replays and shares; accounts that repost others' videos or audio los
 on everything; "tag a friend / comment YES" captions are demoted; under 30 s with the
 payoff before the end, and a loop to frame 1, earns replays.
 
+## Clip long videos and streams
+
+`contentkit clip` turns a long video, a stream VOD or a live stream into ranked, captioned
+9:16 clips, and keeps them in a Google Drive library. It handles Hindi, Hinglish and English.
+
+```bash
+contentkit clip "https://youtube.com/watch?v=..."              # VOD/podcast -> 8 clips -> Drive
+contentkit clip URL --section 3600-5400 -n 5                   # one part of a long stream
+contentkit clip URL --brief examples/briefs/streamer-campaign.yaml   # campaign rules + credit + #ad
+contentkit clip "https://twitch.tv/name" --live                # clip while it's live
+contentkit clip "https://youtube.com/@channel/streams" --watch # new VODs + live streams, forever
+contentkit clip URL --plan                                     # just list the moments
+contentkit drive status | drive posted "<clip title>" | drive push content/clips/<job>
+```
+
+| Stage | What it does | Built on |
+|---|---|---|
+| Ingest | download (self-healing), title, channel, YouTube "most replayed" heatmap, chat replay | yt-dlp (`live_chat`, Twitch `rechat`) |
+| Live | record in 3-min segments, process each as it finishes | streamlink (or yt-dlp) + ffmpeg segmenter |
+| Transcribe | word timestamps; `small` for English, `large-v3-turbo` for Hindi (Urdu mis-detection mapped to Hindi) | faster-whisper int8, CPU |
+| Signals | loudness peaks, chat-rate and chat-hype spikes (chat lags 5-15 s), heatmap, hype words in both languages, dead air, hook line, clean ending | numpy |
+| Rank | Claude reads the transcript in 15-min chunks (in parallel) with the signal hints, picks self-contained moments, writes the hook, caption and hashtags; final = 65% Claude + 35% signals | `claude -p` (your Claude Code login) or the Anthropic API; `--llm none` = signals only |
+| Frame | per clip, from faces: **track** (big face: crop follows it), **stack** (small fixed face = facecam on top, gameplay below), **fit** (no face: blurred fill) | OpenCV YuNet |
+| Finish | word-by-word captions (Hinglish romanized, or Devanagari), hook title, credit, Ad label, -14 LUFS, H.264 1080x1920 30 fps | contentkit captions + ffmpeg |
+| Gate | the campaign brief: length, captions present, banned phrases, minimum score | `--brief` YAML |
+| Deliver | `.mp4 .jpg .srt .txt` per clip; `.txt` has the title/caption/hashtags for YouTube, TikTok, Instagram, Facebook | rclone -> Drive |
+
+Drive library (`contentkit config drive_root "gdrive:ContentKit Clips"` to change it):
+`Ready to Post/<Channel>/<date> <stream title>/`, `Held Back/` (failed the brief, reason in the
+.txt), `Posted/`, and `clips.csv`, an index of every clip you can open in Google Sheets.
+
+Clip only what you're allowed to: your own streams, or a streamer's clipping campaign. Platforms
+demote plain re-uploads, so every clip here is reframed, captioned and titled. A paid
+campaign needs `--ad` (or `disclosure: true` in the brief) and the brief's exact credit line.
+
+### Whop clipping campaigns (developer API)
+
+```bash
+contentkit config whop_api_key <key>        # whop.com/dashboard/developer -> Account API Keys
+contentkit whop list                        # open clipping bounties the key can see
+contentkit whop show <bounty_id>            # details + every rule, and how each is handled
+contentkit whop make <bounty_id> -n 3       # clip the source video by those rules into upload/
+contentkit whop make <bounty_id> --video URL   # when the brief links no source footage
+```
+
+Whop's API has no "Content Rewards" endpoint: clipping campaigns are Bounties
+(`business_goal_type: clipping`), the rules are the brief text, and pay is per accepted submission.
+The rules are read from that text into a clip brief: length, credit, hashtags, quoted banned
+phrases, plus `#ad` and the on-screen Ad label. Rules that need judgement (watermark, which
+platforms, "don't mention competitors") go to a by-hand checklist. It only reads from Whop and
+never posts or submits. Each campaign gets `content/whop/<slug>/`: `RULES.md`, `brief.yaml`,
+`upload/` (clips that pass), `held_back/`, `UPLOAD.md` (captions + checklist) and `work/` (cache).
+
+## Places from Google Maps
+
+Hotels, restaurants, cafes, sights and bars for a city, with phone, website, rating,
+review count, coordinates and the Maps link: a list of places to review, shoot or pitch.
+
+```bash
+contentkit places scrape all                          # kathmandu lalitpur bhaktapur chitwan pokhara
+contentkit places scrape ktm pokhara --what "hotels,resorts" --depth 15
+contentkit places scrape chitwan --email              # also visit websites for email addresses
+contentkit places list pokhara --find cafe --top 20   # best-reviewed first
+contentkit places doctor                              # which scraper binary, how fresh
+```
+
+City names take short forms (`ktm`, `patan`, `bkt`, `bhatapur`, `sauraha`, `pkr`). Per city,
+`~/.contentkit/places/` (or `--out`) gets `<city>.raw.csv` (everything the scraper returns:
+reviews, hours, images, owner) and `<city>.csv` (one row per place, deduplicated, and
+without the far-off places Google pads results with; `--keep-all` keeps them). Running a
+city again adds to its results; `--fresh` starts over. `--depth` sets how far each search
+scrolls (10 ≈ 100+ places per search).
+
+It runs [gosom/google-maps-scraper](https://github.com/gosom/google-maps-scraper), which
+contentkit downloads into `~/.contentkit/tools` on first use and refreshes weekly; the
+scraper fetches its own headless Chromium on first run. `CONTENTKIT_GMAPS=/path/to/binary`
+pins a build (on ARM: `go install github.com/gosom/google-maps-scraper@latest`). The data
+is Google's: fine for research and outreach lists, not for republishing as a directory.
+
 ## Open-source projects inside
 
 | Project | License | What contentkit uses it for |
 |---|---|---|
 | [FFmpeg](https://ffmpeg.org) (+ libass, vidstab, chromakey, loudness filters) | LGPL/GPL | every render, captions, stabilisation, keying, audio |
 | [yt-dlp](https://github.com/yt-dlp/yt-dlp) | Unlicense | downloads from YouTube, Instagram, Facebook, TikTok, X, Reddit … |
+| [google-maps-scraper](https://github.com/gosom/google-maps-scraper) | MIT | `places`: hotels, restaurants, sights per city from Google Maps |
 | [OpenCV](https://opencv.org) + [YuNet](https://github.com/opencv/opencv_zoo) face model | Apache-2.0 / MIT | face framing, auto-reframe, hook-frame checks |
 | [Tesseract](https://github.com/tesseract-ocr/tesseract) | Apache-2.0 | reading on-screen text in references (English; Nepali opt-in) |
 | [faster-whisper](https://github.com/SYSTRAN/faster-whisper) | MIT | word-timed captions, transcripts |
 | [Piper](https://github.com/OHF-Voice/piper1-gpl) | GPL-3.0 | offline voiceover |
 | [rembg](https://github.com/danielgatis/rembg) (optional) | MIT | sticker background removal |
 | Pillow, NumPy, PyYAML | MIT-CMU / BSD / MIT | layout, imaging, recipes |
+| [claude-skill-social-post](https://github.com/Hao0321/claude-skill-social-post) v2.6.1 | MIT | bundled agent skill: post copy in your voice, outcome logging, pattern analysis, comment replies |
 
 Considered and left out for now: **auto-editor** and **PySceneDetect** (contentkit's own
 silence cutting and pulse-aware cut detection cover their use here), **Demucs** (vocal
@@ -517,9 +613,17 @@ practical). Both are worth adding on a machine with the disk and GPU for them.
 ## Use it from any project (agent skill)
 
 ```bash
-contentkit skill install global              # every project: ~/.claude/skills/contentkit
-contentkit skill install ~/work/hotel-site   # one project: <project>/.claude/skills/contentkit
+contentkit skill install global              # every project: ~/.claude/skills/{contentkit,social-post}
+contentkit skill install ~/work/hotel-site   # one project: <project>/.claude/skills/{contentkit,social-post}
+contentkit skill install global --only social-post   # just one of the two
 ```
+
+Two skills are installed. **contentkit** makes the media. **social-post** (vendored from
+[Hao0321/claude-skill-social-post](https://github.com/Hao0321/claude-skill-social-post), MIT,
+in `contentkit/skill/social-post/`) writes the caption in your voice, logs each post's
+results and compares posts to find what spreads. contentkit's skill hands off to it for
+those. Reinstalling refreshes only social-post's own files: your `voice_quick.md`,
+`current_brief.md`, plan and `data/` are kept. Its live comment sending is off by default.
 
 Then, in that project, just ask Claude Code: *"make a birthday reel for Aasha with a
 Resham Firiri remix, photos are in ~/Pictures/bday"* or *"hotel review reel for Yak & Yeti
@@ -533,6 +637,8 @@ in `content/<job>/` inside the project. `contentkit skill show` prints the skill
 ```bash
 contentkit clean take.wav [--strength light] [--master]   # voice chain
 contentkit cut talk.mp4 --punch 1.1                        # remove pauses, punch-in on alternate cuts
+contentkit textcut talk.mp4                                # transcript -> talk.transcript.txt; delete words/lines in it
+contentkit textcut talk.mp4 --apply --fillers --srt        # cut the video to what's left, drop um/uh, write the SRT
 contentkit master mix.wav [--lufs -14] [--tp -1]           # two-pass loudness master
 contentkit tts "Text" -o vo.wav
 contentkit sfx init | list | play whoosh | add laugh.wav --source URL --license CC0
@@ -614,7 +720,8 @@ contentkit proof out/carousel --cols 5 --title "Brew guide"               # boar
 | `brand` | `init` a brand kit from a preset; `presets` |
 | `sfx` | Sound library: `init list play add` |
 | `tts` | Text to speech |
-| `fetch` | Download by URL (YouTube, Instagram, Facebook, TikTok, X …) or `--search "song"`; `--browser` login; `--list` the library |
+| `fetch` | Download by URL (YouTube, Instagram, Facebook, TikTok, X …, 360cities panoramas) or `--search "song"`; `--browser` login; `--list` the library |
+| `places` | Google Maps places per city as CSV: `scrape ktm lalitpur bhaktapur chitwan pokhara` (or `all`), `--what`, `--depth`, `--email`; `list --find`; `doctor` / `update` |
 | `analyze` | Critique an edit: hook, pacing, dead air, loudness, defects, viral readiness, footage QC |
 | `reference` | `analyze URL|file`, `recipe analysis.json --media DIR`: copy an edit's structure |
 | `shotlist` | Shot list + shoot checklist for a job type |
@@ -687,7 +794,8 @@ contentkit/
   playbook.py   shot lists, hook formulas, hook collection
   config.py     ~/.contentkit/config.yaml (private mode)
   templates/    job templates (birthday-remix, hotel-remix, meme-edit, commentary)
-  skill/        the Claude Code skill installed by `contentkit skill install`
+  skill/        the Claude Code skills installed by `contentkit skill install`
+    social-post/  vendored social-post skill (MIT, see its UPSTREAM.md)
   captions.py   whisper timing, script alignment, ASS caption styles, SRT export
   proof.py      video contact sheets, image boards
   formats.py    social sizes, print sizes, safe zones, loudness and encode targets
@@ -695,6 +803,7 @@ contentkit/
   sfx.py        synthesized SFX pack + licensed library
   voice.py      Piper / espeak-ng
   fetch.py      yt-dlp by URL or search, source records, download index
+  pano.py       360cities.net cube tiles -> equirectangular 360° JPG
   post.py       classic v0.1 single-card engine (kept for old recipes)
   cli.py        command line
   assets/fonts/ Inter, Inter Display, Instrument Serif, Anton, IBM Plex Mono + OFL licenses
@@ -720,6 +829,7 @@ docs/                        README images
 | piper-tts 1.8 | GPL-3.0; **each voice model has its own license**, check its MODEL_CARD before commercial use |
 | espeak-ng | GPL-3.0 |
 | yt-dlp | Unlicense |
+| social-post skill (`contentkit/skill/social-post`) | MIT, © Hao0321 contributors (LICENSE in that folder) |
 | Downloaded songs and clips | Owned by their rights holders; private mode labels them for local use |
 | ICC profiles (FOGRA, GRACoL, SWOP) | Shipped by colord on your system, not bundled here |
 | Built-in SFX and demo music | Generated locally |
@@ -760,6 +870,13 @@ conservative value is used, and every value can be overridden.
 | Captions missing | ffmpeg needs libass (distro builds have it); captions need a voiceover |
 
 ## Changelog
+
+**Unreleased**: `textcut` (edit a video by editing its transcript; `--fillers` drops
+um/uh; deleted words can't leak back through the cut padding; long pauses between kept words
+close up); transcripts cached beside the media and the Whisper model reused, so re-running
+`captions`, `video` or `textcut` on an unchanged file skips transcription; ffprobe results
+memoised per file; clip face tracking holds 1.5 s after each move (big jumps to a new speaker
+still follow at once); bundled social-post skill.
 
 **0.5.0**: references, memes as posters, premium fixes, planning.
 Reference analysis and recipe rebuilding (`contentkit reference`); placeholder guard;

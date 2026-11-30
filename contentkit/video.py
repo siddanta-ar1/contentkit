@@ -28,7 +28,7 @@ from PIL import Image, ImageDraw
 from . import audio, edits, ff, typo
 from . import imagefx as fx
 from .brand import load_brand
-from .captions import STYLES, align_script, transcribe, write_ass, write_srt
+from .captions import STYLES, align_script, snap_to_script, transcribe, write_ass, write_srt
 from .fonts import FONT_DIR
 from .formats import ENCODE, get_format, safe_zone
 from .layouts import Page, _alpha, compose_page
@@ -439,6 +439,8 @@ def prepare_voice(recipe, work, log=print):
             words = transcribe(voice, cap.get("model", "small"), cap.get("language"))
             if words:
                 log("captions: faster-whisper word timing")
+                if script and not vo.get("file"):      # synthesised from a known script: trust its spelling
+                    words = snap_to_script(words, script)
         if not words and script:
             words = align_script(script, length)
             log("captions: script timing (pip install faster-whisper for exact timing)")
@@ -570,7 +572,10 @@ def render_format(recipe, fmt_name, out, work, brand, voice_pack, log=print, gri
     if recipe.get("progress"):
         bar = max(4, round(h / 320))
         y = 0 if recipe["progress"] != "bottom" else h - bar
-        vf.append(f"drawbox=x=0:y={y}:w=iw*t/{total:.3f}:h={bar}:color={brand.accent}@1:t=fill")
+        # A full-width bar slid in by overlay (x follows time). drawbox can't do this: in its expressions `t` is the
+        # line thickness, and FFmpeg 7+ rejects the zero width it evaluates to at startup.
+        vf.append(f"split[pbase][pb];[pb]crop=iw:{bar}:0:{y},drawbox=x=0:y=0:w=iw:h=ih:color={brand.accent}@1:t=fill[pbar];"
+                  f"[pbase][pbar]overlay=x='-W+W*t/{total:.3f}':y={y}:eval=frame")
     vf.append("format=yuv420p")
 
     out = Path(out).resolve()

@@ -92,14 +92,10 @@ def keep_ranges(total, quiet, pad=0.12, min_keep=0.25):
     return merged
 
 
-def silence_cut(src, out, threshold_db=-32, min_silence=0.45, pad=0.12, punch=1.0, log=print):
-    """Jump-cut a talking-head recording: drop the pauses, optionally punch in on alternate cuts
-    (punch=1.1 -> every other segment is a 10% closer framing, hiding the jump)."""
+def render_keeps(src, out, keeps, punch=1.0):
+    """Render only the `keeps` [(start, end), ...] of `src`, joined with 12 ms audio fades so cuts
+    don't click. punch=1.1 -> every other segment is a 10% closer framing, hiding the jump."""
     src, out = Path(src), Path(out)
-    total = ff.duration(src)
-    keeps = keep_ranges(total, silences(src, threshold_db, min_silence), pad)
-    if not keeps:
-        raise SystemExit("Everything is below the silence threshold; raise --threshold.")
     vstream = next((s for s in ff.probe(src)["streams"] if s["codec_type"] == "video"), None)
     video = vstream is not None
     parts, labels = [], []
@@ -123,11 +119,28 @@ def silence_cut(src, out, threshold_db=-32, min_silence=0.45, pad=0.12, punch=1.
     args = ["-i", src, "-filter_complex_script", graph]
     args += (["-map", "[v]", "-c:v", "libx264", "-crf", 18, "-preset", "medium", "-pix_fmt", "yuv420p"] if video else [])
     args += ["-map", "[a]", "-c:a", "aac" if out.suffix == ".mp4" else "pcm_s16le", "-b:a", "256k", out]
-    ff.run(args)
-    graph.unlink()
+    try:
+        ff.run(args)
+    finally:
+        graph.unlink(missing_ok=True)
+
+
+def cut_report(src, out, keeps, total, **extra):
     kept = sum(b - a for a, b in keeps)
     report = {"source": str(src), "output": str(out), "segments": [[round(a, 3), round(b, 3)] for a, b in keeps],
-              "original_s": round(total, 2), "kept_s": round(kept, 2), "removed_s": round(total - kept, 2)}
-    out.with_suffix(".cuts.json").write_text(json.dumps(report, indent=2))
-    log(f"{n} segments, removed {total - kept:.1f}s of {total:.1f}s")
+              "original_s": round(total, 2), "kept_s": round(kept, 2), "removed_s": round(total - kept, 2), **extra}
+    Path(out).with_suffix(".cuts.json").write_text(json.dumps(report, indent=2, ensure_ascii=False))
+    return report
+
+
+def silence_cut(src, out, threshold_db=-32, min_silence=0.45, pad=0.12, punch=1.0, log=print):
+    """Jump-cut a talking-head recording: drop the pauses, optionally punch in on alternate cuts."""
+    src, out = Path(src), Path(out)
+    total = ff.duration(src)
+    keeps = keep_ranges(total, silences(src, threshold_db, min_silence), pad)
+    if not keeps:
+        raise SystemExit("Everything is below the silence threshold; raise --threshold.")
+    render_keeps(src, out, keeps, punch)
+    report = cut_report(src, out, keeps, total)
+    log(f"{len(keeps)} segments, removed {report['removed_s']:.1f}s of {total:.1f}s")
     return report

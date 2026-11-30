@@ -1,0 +1,14 @@
+# Hindi / Hinglish streamer clips (gaming, IRL, podcasts). Captions in Roman Hinglish by default
+# (`--script native` for Devanagari). Pass with: contentkit clip URL --brief examples/briefs/hindi-hinglish.yaml
+name: "Hindi streamer clips"
+min_seconds: 20
+max_seconds: 59
+target_seconds: 30
+credit: null               # set to the streamer's handle when the campaign asks for it
+hashtags_required: []
+hashtags_max: 5
+disclosure: false
+captions: true
+banned_words: ["giveaway", "subscribe karo", "link description"]
+platforms: [youtube, instagram, facebook]
+min_score: 45

@@ -1,4 +1,5 @@
 """Download songs and clips with yt-dlp, by URL or by search, and keep an index of them.
+360cities.net panorama links are downloaded by pano.py as one equirectangular JPG.
 
 Every download gets a `.source.json` sidecar (URL, title, uploader, license label) and an
 entry in ~/.contentkit/downloads/index.json, so an agent can find "that Resham Firiri
@@ -33,8 +34,34 @@ def library(query=None):
     return items
 
 
+def _label(license, platform_license=None):
+    return license or platform_license or (
+        "private use (local only)" if config.private() else "UNKNOWN - reference only until cleared")
+
+
+def _download_pano(url, out_dir, license, width, faces):
+    from . import pano
+    path, info = pano.download(url, out_dir, width=width, faces=faces)
+    meta = {
+        "file": str(path),
+        "url": info["page"],
+        "search": None,
+        "title": info["title"],
+        "uploader": "360cities.net",
+        "kind": "360 panorama (equirectangular)",
+        "width": info["width"],
+        "height": info["height"],
+        "duration_s": None,
+        "platform_license": "360cities: copyright of the photographer; licenses at 360cities.net",
+        "license": _label(license),
+    }
+    path.with_suffix(".source.json").write_text(json.dumps(meta, indent=2, ensure_ascii=False))
+    _add_to_index(meta)
+    return path, meta
+
+
 def download(url=None, audio_only=False, out_dir=None, license="", start=None, end=None, search=None,
-             browser=None, cookies=None):
+             browser=None, cookies=None, pano_width=None, pano_faces=False):
     """url, or search="song name artist" (takes YouTube's top result).
 
     Instagram, Facebook and some TikTok/X posts only download for a logged-in user:
@@ -45,6 +72,9 @@ def download(url=None, audio_only=False, out_dir=None, license="", start=None, e
     target = url or f"ytsearch1:{search}"
     out_dir = Path(out_dir or ASSETS)
     out_dir.mkdir(parents=True, exist_ok=True)
+    from .pano import is_pano_url
+    if is_pano_url(url):   # 360cities: tiled cube panorama, not a yt-dlp site
+        return _download_pano(url, out_dir, license, pano_width, pano_faces)
     cmd = ["--no-playlist", "--restrict-filenames", "--print", "after_move:filepath",
            "--write-info-json", "--no-write-playlist-metafiles", "-o", str(out_dir / "%(extractor)s_%(id)s.%(ext)s")]
     if audio_only:
@@ -76,8 +106,7 @@ def download(url=None, audio_only=False, out_dir=None, license="", start=None, e
     info_file = path.with_suffix(".info.json")
     info = json.loads(info_file.read_text()) if info_file.exists() else {}
     info_file.unlink(missing_ok=True)
-    label = license or info.get("license") or (
-        "private use (local only)" if config.private() else "UNKNOWN - reference only until cleared")
+    label = _label(license, info.get("license"))
     meta = {
         "file": str(path),
         "url": info.get("webpage_url") or url,
