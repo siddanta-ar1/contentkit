@@ -14,9 +14,10 @@ dependencies = ["Pillow>=10", "PyYAML>=6", "numpy>=1.24"]
 captions = ["faster-whisper>=1.0"]
 tts = ["piper-tts>=1.2"]
 fetch = ["yt-dlp[default]", "secretstorage"]  # secretstorage: read Chrome/Brave logins on Linux
-vision = ["opencv-python-headless>=4.8"]
+vision = ["opencv-python-headless>=4.8", "requests>=2.28"]
+viggle = ["requests>=2.28"]
 cutout = ["rembg[cpu]"]
-all = ["faster-whisper>=1.0", "piper-tts>=1.2", "yt-dlp[default]", "secretstorage", "opencv-python-headless>=4.8"]
+all = ["faster-whisper>=1.0", "piper-tts>=1.2", "yt-dlp[default]", "secretstorage", "opencv-python-headless>=4.8", "requests>=2.28"]
 
 [project.scripts]
 contentkit = "contentkit.cli:main"
@@ -25,4 +26,5 @@ contentkit = "contentkit.cli:main"
 packages = ["contentkit"]
 
 [tool.setuptools.package-data]
-contentkit = ["assets/fonts/*", "templates/*.yaml", "skill/*.md"]
+contentkit = ["assets/fonts/*", "templates/*.yaml", "skill/*.md",
+              "skill/social-post/**/*", "skill/social-post/.social-post-managed.json"]

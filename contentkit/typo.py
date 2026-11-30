@@ -90,7 +90,15 @@ def _track(style):
     return style.tracking / 1000 * style.size
 
 
+def needs_shaping(text):
+    """Scripts whose glyphs combine (Devanagari, Bengali, Arabic, ...) must be drawn as whole runs:
+    letter-by-letter drawing breaks conjuncts and vowel signs, so tracking is skipped for them."""
+    return any(0x0590 <= ord(c) <= 0x0DFF or 0x0E00 <= ord(c) <= 0x0FFF or 0xA8E0 <= ord(c) <= 0xA8FF for c in text)
+
+
 def text_width(text, font, track):
+    if needs_shaping(text):
+        track = 0
     return font.getlength(text) + track * max(len(text) - 1, 0)
 
 
@@ -178,7 +186,7 @@ def fit(text, style, width, height=None, max_lines=None, min_size=10):
 
 
 def _draw_run(draw, x, baseline, text, font, track, fill):
-    if not track:
+    if not track or needs_shaping(text):
         draw.text((x, baseline), text, font=font, fill=fill, anchor="ls")
         return font.getlength(text)
     for i, ch in enumerate(text):

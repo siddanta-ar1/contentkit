@@ -1,6 +1,6 @@
 ---
 name: contentkit
-description: Make finished videos, reels, posters, carousels and thumbnails locally with contentkit. Use whenever the user asks to make, edit or render a video, reel, short, TikTok, story, slideshow, birthday/wedding/party/event video, hotel/restaurant/product review, promo, remix-style or beat-synced edit, meme, funny or comedy edit, reaction, commentary, breakdown or analysis video, lyric or music video, poster, flyer, banner, carousel, thumbnail, or print file; meme/funny posters, comics, versus or text-post images; a shot list or shoot plan; hook ideas; copying or remaking the edit of a reference/viral video; checking whether a video is ready to go viral; growing an audience; when they want a song or clip downloaded (YouTube, Instagram, Facebook, TikTok, X, Reddit) and used; when they want a video critiqued or improved; or when they mention contentkit.
+description: Make finished videos, reels, posters, carousels and thumbnails locally with contentkit. Use whenever the user asks to make, edit or render a video, reel, short, TikTok, story, slideshow, birthday/wedding/party/event video, hotel/restaurant/product review, promo, remix-style or beat-synced edit, meme, funny or comedy edit, reaction, commentary, breakdown or analysis video, lyric or music video, poster, flyer, banner, carousel, thumbnail, or print file; meme/funny posters, comics, versus or text-post images; a shot list or shoot plan; hook ideas; lists of hotels, restaurants, cafes or sights in a city (Google Maps places: Kathmandu, Lalitpur, Bhaktapur, Chitwan, Pokhara); copying or remaking the edit of a reference/viral video; clipping long videos, podcasts, stream VODs or live streams (Twitch, YouTube, Kick) into Shorts/Reels/TikToks, Hindi or English, delivered to Google Drive; checking whether a video is ready to go viral; growing an audience; when they want a song or clip downloaded (YouTube, Instagram, Facebook, TikTok, X, Reddit) and used; when they want a video critiqued or improved; or when they mention contentkit.
 ---
 
 # contentkit: local video and design studio
@@ -41,6 +41,10 @@ Check free disk space (`df -h .`): a render needs about 1-2 GB of temporary spac
   ```
   If it says the site wants a login, retry with `--browser` (chrome, brave, firefox, edge:
   whichever the user is logged in with).
+- **360° panoramas** (360cities.net `…/image/<name>` links) come down as one equirectangular
+  2:1 JPG: `contentkit fetch "<360cities url>" --out content/<job>/media` (add
+  `--pano-width 4000` for a lighter file). Rights stay with the photographer: private use
+  only unless the user has a license.
 - **Words**: names, dates, places, prices, ratings. Use their real wording.
 - **Brand**: `brand.yaml` in the project if present; otherwise an inline brand in the
   recipe (`brand: {preset: fresh, colors: {accent: "#e8572a"}, look: warm}`).
@@ -52,6 +56,14 @@ contentkit shotlist hotel        # birthday food product real-estate wedding eve
 contentkit hooks                 # hook formulas by category (pov, curiosity, local ...) + rules
 ```
 Hand the user the shot list as a checklist; write 3 hook lines for their idea from the formulas.
+
+**Places to review or pitch** (Google Maps: name, category, phone, website, rating, reviews, Maps link):
+```bash
+contentkit places list pokhara --find hotel --top 20       # already scraped?
+contentkit places scrape pokhara --what "hotels,resorts"   # cities: ktm lalitpur bhaktapur chitwan pokhara, or all
+```
+Results are in `~/.contentkit/places/<city>.csv`. A city with 5 searches takes 10-30 minutes:
+run it in the background and tell the user.
 
 ## Copy an edit from a reference video ("make it like this one")
 
@@ -169,11 +181,34 @@ A carousel is a recipe with `slides:` (each slide picks a `layout`). Always look
 | Need | Command |
 |---|---|
 | Remove pauses from a talking clip (+ punch-in) | `contentkit cut take.mp4 --punch 1.1` |
+| Edit a talking clip by editing its transcript | `contentkit textcut take.mp4` -> delete lines in `take.transcript.txt` -> `contentkit textcut take.mp4 --apply --fillers --srt` |
+| Just drop um / uh and long pauses | `contentkit textcut take.mp4 --fillers` |
 | Clean a voice recording | `contentkit clean take.wav --master` |
 | Captions on any video | `contentkit captions video.mp4 --style pop --srt` |
 | Check platform UI overlap | `contentkit safezone frame.jpg` |
 | Preview colour looks | `contentkit looks --preview photo.jpg` |
 | Sound effects | `contentkit sfx list` (whoosh, pop, boom, sparkle, riser ...) |
+
+## Clip a long video, VOD or live stream ("make clips", "clipping", "shorts from this stream")
+
+```bash
+contentkit clip URL -n 8                       # VOD/podcast -> ranked 9:16 clips -> Google Drive
+contentkit clip URL --section 1800-3600        # one part of a long stream (faster)
+contentkit clip URL --plan                     # list moments + scores first, render nothing
+contentkit clip URL --live                     # still live: records, clips every 3 min until it ends
+contentkit clip CHANNEL_URL --watch            # new VODs and live streams, forever
+contentkit clip URL --brief brief.yaml         # campaign rules (length, credit, #ad, banned words)
+```
+- Language auto-detects; Hindi uses `large-v3-turbo` (about realtime on 4 CPU cores: tell the
+  user how long), English uses `small`. Hindi captions default to Roman Hinglish (`--script native` = Devanagari).
+- Claude ranks the moments through the `claude` CLI (or `ANTHROPIC_API_KEY`); `--llm none` uses signals only.
+- For a paid clipping campaign, write a brief from the campaign's own rules
+  (`examples/briefs/streamer-campaign.yaml`): exact credit handle, `disclosure: true`, length.
+- Output: `content/clips/<job>/clips/NN_title/{clip.mp4, cover.jpg, captions.srt, post.txt}` +
+  `REPORT.md`; Drive gets `Ready to Post/<Channel>/<date> <title>/` and `clips.csv`.
+- **Look at 2-3 covers** (and `contentkit proof` on a clip) before saying they're done: check the
+  layout (track/stack/fit) suits the content and the captions sit clear of faces. Fix with `--layout`.
+- After posting: `contentkit drive posted "<title words>"` moves it to `Posted/`.
 
 ## Growing an audience (what to tell the user when they'll post)
 
@@ -186,6 +221,20 @@ A carousel is a recipe with `slides:` (each slide picks a `layout`). Always look
 - Under 30 s, payoff before the end, no outro card; a loop to frame 1 earns replays.
 - Post consistently in one niche; caption = one line of context + a real question + 3-5
   specific hashtags (place, niche, format), not 30 generic ones.
+
+## Post copy, outcomes and patterns: hand off to the social-post skill
+
+contentkit makes the media; the **social-post** skill (bundled, installed by `contentkit skill install`)
+writes the words around it and learns from results. Use it, if installed, for:
+- the caption / post text for FB, IG, Threads, X or YouTube in the user's own voice
+  (P2; start from the clip's `post.txt` or the reel's hook, then replace it with social-post's draft);
+- logging a post's results (P3) and comparing posts to find what actually spreads (P4):
+  "which content gets more reach", "what should I post more of", "why did this one go viral";
+- planning a content calendar (P0) and drafting comment replies (P5).
+Its own SKILL.md (Chinese) routes by mode; say which mode you're in. Its data stays in the
+installed skill folder (`data/*.jsonl`, `voice_quick.md`, `current_brief.md`), never in this repo.
+It publishes and replies only after the user confirms, and its live comment sending is off by default.
+Don't switch that on, and don't send comments for the user without asking each time.
 
 ## Design rules (keep the output from looking generated)
 

@@ -18,12 +18,31 @@ def run(args, cwd=None):
         raise RuntimeError(f"ffmpeg failed:\n{' '.join(cmd)}\n{proc.stderr.strip()}")
 
 
+_PROBES = {}
+
+
 def probe(path):
-    out = subprocess.run(
-        ["ffprobe", "-v", "error", "-show_format", "-show_streams", "-of", "json", str(path)],
-        capture_output=True, text=True, check=True,
-    ).stdout
-    return json.loads(out)
+    """ffprobe JSON, memoised per (path, size, mtime): one render used to probe the same file 3-6 times.
+    Returns a fresh copy so callers may mutate it."""
+    import copy
+    import os
+    try:
+        st = os.stat(path)
+        key = (os.path.abspath(path), st.st_size, st.st_mtime_ns)
+    except OSError:
+        key = None  # URLs / pipes: never cached
+    if key is None or key not in _PROBES:
+        out = subprocess.run(
+            ["ffprobe", "-v", "error", "-show_format", "-show_streams", "-of", "json", str(path)],
+            capture_output=True, text=True, check=True,
+        ).stdout
+        data = json.loads(out)
+        if key is None:
+            return data
+        if len(_PROBES) > 256:
+            _PROBES.clear()
+        _PROBES[key] = data
+    return copy.deepcopy(_PROBES[key])
 
 
 def duration(path):

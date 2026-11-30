@@ -1,9 +1,10 @@
 """contentkit command line. `contentkit <command> -h` for options.
 
 Design      poster, post, print, looks, layouts, brand, safezone
-Plan        shotlist, hooks, reference
-Video       video, template, cut, captions, proof, analyze
+Plan        shotlist, hooks, reference, places
+Video       video, template, cut, textcut, captions, proof, analyze
 Audio       beats, clean, master, tts, sfx
+Clipping    clip, drive
 Assets      fetch, formats
 Setup       skill, private, config
 """
@@ -114,6 +115,12 @@ def cmd_cut(a):
     out = a.output or str(Path(a.input).with_name(Path(a.input).stem + "_cut" + Path(a.input).suffix))
     silence_cut(a.input, out, a.threshold, a.min_silence, a.pad, a.punch)
     print(out)
+
+
+def cmd_textcut(a):
+    from .textcut import run
+    run(a.input, apply=a.apply, fillers=a.fillers, output=a.output, model=a.model, language=a.language,
+        pad=a.pad, max_gap=a.max_gap, punch=a.punch, srt=a.srt)
 
 
 def cmd_clean(a):
@@ -255,14 +262,41 @@ def cmd_fetch(a):
         return
     if a.list is not None:
         for e in library(a.list or None):
-            print(f"{e['file']}\n    {e.get('title')}  ·  {e.get('uploader')}  ·  {e.get('duration_s')}s")
+            size = f"{e['duration_s']}s" if e.get("duration_s") else f"{e.get('width')}x{e.get('height')} 360°"
+            print(f"{e['file']}\n    {e.get('title')}  ·  {e.get('uploader')}  ·  {size}")
         return
     start = end = None
     if a.section:
         start, end = a.section.split("-")
     path, meta = download(a.url, a.audio, a.out, a.license or "", start, end, search=a.search,
-                          browser=a.browser, cookies=a.cookies)
+                          browser=a.browser, cookies=a.cookies, pano_width=a.pano_width, pano_faces=a.faces)
     print(f"{path}\n{json.dumps(meta, indent=2, ensure_ascii=False)}")
+
+
+def cmd_places(a):
+    from . import places
+    if a.action in ("doctor", "update"):
+        if a.action == "update" and not places.update(force=True):
+            raise SystemExit("update failed")
+        print(places.status())
+        return
+    if a.action == "list":
+        places.summary(a.cities[0] if a.cities else None, a.out, a.find, a.top)
+        return
+    keys = list(places.CITIES) if not a.cities or a.cities == ["all"] else a.cities
+    keys = list(dict.fromkeys(places.city(k) for k in keys))
+    what = [w for w in a.what.split(",")] if a.what else None
+    for k in keys:
+        print(places.scrape(k, what, a.out, a.depth, a.email, a.lang, a.concurrency, a.fresh, a.keep_all))
+
+
+def cmd_campaigns(a):
+    from . import campaigns
+    if a.sources:
+        for x in campaigns.SOURCES:
+            print(f"{x['mode']:6}  {x['name']:26} {x['url']}\n        {x['note']}")
+        return
+    campaigns.run(a.topic, a.min_rate, a.out, a.details, a.max_details, a.drive)
 
 
 def cmd_analyze(a):
@@ -327,16 +361,45 @@ def cmd_private(a):
           + ("'private use (local only)'" if on else "'UNKNOWN' until you record a license"))
 
 
+def _install_social_post(src, dest):
+    """Copy the vendored social-post skill. Files upstream manages (its .social-post-managed.json)
+    are refreshed; everything else (voice_quick.md, current_brief.md, data/...) is only created
+    when missing, so the user's private voice, brief and outcome data survive a reinstall."""
+    import json
+    managed = set(json.loads((src / ".social-post-managed.json").read_text())["managed_paths"])
+    managed |= {".social-post-managed.json", "LICENSE", "UPSTREAM.md"}
+    new = kept = 0
+    for f in sorted(src.rglob("*")):
+        if not f.is_file() or "__pycache__" in f.parts:
+            continue
+        rel = f.relative_to(src).as_posix()
+        out = dest / rel
+        if out.exists() and rel not in managed:
+            kept += 1
+            continue
+        out.parent.mkdir(parents=True, exist_ok=True)
+        shutil.copy2(f, out)
+        new += 1
+    return new, kept
+
+
 def cmd_skill(a):
-    src = Path(__file__).parent / "skill" / "SKILL.md"
+    skill_dir = Path(__file__).parent / "skill"
+    src = skill_dir / "SKILL.md"
     if a.action == "show":
-        print(src.read_text())
+        print((skill_dir / "social-post" / "SKILL.md" if a.only == "social-post" else src).read_text())
         return
     base = Path.home() / ".claude" if a.target == "global" else Path(a.target).expanduser() / ".claude"
-    dest = base / "skills" / "contentkit" / "SKILL.md"
-    dest.parent.mkdir(parents=True, exist_ok=True)
-    shutil.copy2(src, dest)
-    print(f"installed {dest}\nAsk Claude Code for a video, reel or poster there and it will use contentkit.")
+    if a.only in ("all", "contentkit"):
+        dest = base / "skills" / "contentkit" / "SKILL.md"
+        dest.parent.mkdir(parents=True, exist_ok=True)
+        shutil.copy2(src, dest)
+        print(f"installed {dest}\nAsk Claude Code for a video, reel or poster there and it will use contentkit.")
+    if a.only in ("all", "social-post"):
+        dest = base / "skills" / "social-post"
+        new, kept = _install_social_post(skill_dir / "social-post", dest)
+        print(f"installed {dest} ({new} files written, {kept} of your own files kept)\n"
+              "Ask for post copy, outcome logging or pattern analysis there and it will use social-post.")
 
 
 def cmd_template(a):
@@ -357,6 +420,85 @@ def cmd_template(a):
         raise SystemExit(f"{recipe} exists; not overwriting")
     shutil.copy2(src, recipe)
     print(f"{recipe}\n{dest / 'media'}/   <- put photos and clips here, then fill the <...> values")
+
+
+def cmd_clip(a):
+    from . import clip, live
+    brief = clip.load_brief(a.brief, min_seconds=a.min, max_seconds=a.max, credit=a.credit,
+                            disclosure=True if a.ad else None, min_score=a.min_score)
+    common = dict(brief=brief, out_root=a.out, language=a.lang, script=a.script, model=a.model, llm=a.llm,
+                  llm_model=a.llm_model, layout=a.layout, style=a.style, browser=a.browser,
+                  drive=not a.no_drive, title_seconds=a.title_seconds)
+    if a.latest:
+        from . import drive as gdrive, trending
+        trending.loop(a.latest, gdrive.root(), every_minutes=a.every, limit=a.n, min_views=a.min_views,
+                      min_per_hour=a.min_per_hour)
+        return
+    if a.discover and a.spikes:
+        from . import spikes
+        spikes.watch(a.discover, top=a.top, urls=a.extra or [], brief=clip.load_brief(
+                         a.brief, min_seconds=a.min or 12, max_seconds=a.max or 59,
+                         min_score=a.min_score if a.min_score is not None else 55, credit=a.credit,
+                         disclosure=True if a.ad else None),
+                     out_root=a.out, seg_seconds=a.segment if a.segment != 180 else 30, quality=a.quality,
+                     buffer_minutes=a.buffer, caption_model=a.model if a.model != "auto" else "small",
+                     judge_model=a.llm_model, script=a.script, layout=a.layout, style=a.style,
+                     drive=not a.no_drive, max_hours=a.max_hours, browser=a.browser)
+        return
+    if a.discover:
+        live.watch_topic(a.discover, top=a.top, every_minutes=a.every, platform_urls=a.extra or [],
+                         max_streams=a.max_streams, language=a.lang, model=a.model, seg_seconds=a.segment,
+                         llm=a.llm, min_score=a.min_score, per_segment=a.per_segment, max_hours=a.max_hours,
+                         out_root=a.out, brief_path=a.brief, detect_model=a.detect_model, min_seconds=a.min,
+                         max_seconds=a.max, drive=not a.no_drive)
+        return
+    if a.live or a.from_segments:
+        live.watch_live(a.source, seg_seconds=a.segment, per_segment=a.per_segment, detect_model=a.detect_model,
+                        min_score=a.min_score if a.min_score is not None else 55, max_hours=a.max_hours,
+                        from_dir=a.from_segments, **common)
+    elif a.watch:
+        live.watch_channel(a.source, every_minutes=a.every, backfill=a.backfill, n=a.n, workers=a.workers,
+                           chat=not a.no_chat, **common)
+    else:
+        if not a.source:
+            raise SystemExit("give a URL or video file")
+        clip.run(a.source, n=a.n, workers=a.workers, section=a.section, chat=not a.no_chat,
+                 plan_only=a.plan, job=a.job, **common)
+
+
+def cmd_drive(a):
+    from . import drive
+    if a.action == "init":
+        print(f"ready: {drive.init()}")
+    elif a.action == "status":
+        print(drive.status())
+    elif a.action == "posted":
+        drive.mark_posted(a.name)
+    elif a.action == "push":
+        import json as _json
+        from . import clip as C
+        job = Path(a.name)
+        made, held = [], []
+        for d in sorted((job / "clips").glob("*/")):
+            if (d / "clip.json").exists() and (d / "clip.mp4").exists():
+                rec = _json.loads((d / "clip.json").read_text())
+                (held if rec.get("problems") else made).append((d, rec))
+        meta = {**(made or held)[0][1]["source"]} if (made or held) else {}
+        drive.publish(job, meta, made, held)
+
+
+def cmd_remake(a):
+    from . import viggle
+    prompt = Path(a.prompt_file).read_text().strip() if a.prompt_file else a.prompt
+    out = a.output or str(Path("out") / f"{Path(a.video).stem}-remake.mp4")
+    if a.estimate:
+        secs, credits = viggle.estimate(a.video, a.mode)
+        print(f"{secs:.2f} s in {a.mode} mode: ~{credits} credits (${credits / 100:.2f})")
+        return
+    try:
+        viggle.remake(a.video, a.character, out, prompt, a.mode, a.watermark, a.resume)
+    except viggle.ViggleError as e:
+        raise SystemExit(f"remake failed: {e}")
 
 
 def main(argv=None):
@@ -400,6 +542,18 @@ def main(argv=None):
     s.add_argument("--min-silence", type=float, default=0.45, help="shortest pause to remove (s)")
     s.add_argument("--pad", type=float, default=0.12, help="audio kept either side of each cut (s)")
     s.add_argument("--punch", type=float, default=1.0, help="zoom on alternate cuts, e.g. 1.1")
+
+    s = cmd("textcut", cmd_textcut, "edit a video by editing its transcript; --fillers drops um/uh")
+    s.add_argument("input")
+    s.add_argument("--apply", action="store_true", help="cut the video to the words left in <name>.transcript.txt")
+    s.add_argument("--fillers", action="store_true", help="also drop um / uh / erm ... (works without editing)")
+    s.add_argument("-o", "--output")
+    s.add_argument("--model", default="small", help="whisper model (default small)")
+    s.add_argument("--language", help="e.g. en, hi (default: detect)")
+    s.add_argument("--pad", type=float, default=0.08, help="audio kept either side of each cut (s)")
+    s.add_argument("--max-gap", type=float, default=0.6, help="close up pauses longer than this between kept words (s)")
+    s.add_argument("--punch", type=float, default=1.0, help="zoom on alternate cuts, e.g. 1.1")
+    s.add_argument("--srt", action="store_true", help="also write the cut's subtitles")
 
     s = cmd("clean", cmd_clean, "voice cleanup: rumble, noise, mud, presence, de-ess, compression")
     s.add_argument("input")
@@ -465,7 +619,60 @@ def main(argv=None):
     s.add_argument("--words", type=int)
     s.add_argument("--srt", action="store_true", help="also write an .srt next to the input")
 
-    s = cmd("fetch", cmd_fetch, "download a song or clip by URL or search (+ source record and index)")
+    s = cmd("clip", cmd_clip, "long video / VOD / live stream -> ranked 9:16 clips with captions, pushed to Google Drive")
+    s.add_argument("source", nargs="?", help="URL (YouTube, Twitch, Kick, FB, ...) or a video file; a channel URL with --watch")
+    s.add_argument("-n", type=int, default=8, help="clips to make (default 8)")
+    s.add_argument("--min", type=float, help="shortest clip in seconds (default 20)")
+    s.add_argument("--max", type=float, help="longest clip in seconds (default 59)")
+    s.add_argument("--brief", help="campaign brief YAML: length, credit, hashtags, #ad, banned words (see docs)")
+    s.add_argument("--credit", help="credit line burned on screen and put in captions, e.g. @streamer")
+    s.add_argument("--ad", action="store_true", help="paid campaign: #ad first in captions + on-screen Ad label")
+    s.add_argument("--min-score", type=float, help="drop clips scoring below this (0-100)")
+    s.add_argument("--lang", default="auto", help="auto | hi | en | any whisper language code")
+    s.add_argument("--script", default="auto", choices=["auto", "roman", "native"],
+                   help="Hindi captions: roman = Hinglish (default for hi), native = Devanagari")
+    s.add_argument("--model", default="auto", help="whisper model: auto (small for English, large-v3-turbo for Hindi), small, medium, large-v3-turbo")
+    s.add_argument("--llm", default="auto", choices=["auto", "claude", "api", "none"],
+                   help="who ranks moments: claude CLI, Anthropic API, or signals only")
+    s.add_argument("--llm-model", help="model for the ranking calls (e.g. sonnet, opus, claude-opus-5-5)")
+    s.add_argument("--workers", type=int, default=3, help="parallel Claude ranking calls (default 3)")
+    s.add_argument("--layout", default="auto", choices=["auto", "track", "stack", "fit", "center"],
+                   help="9:16 framing: auto picks per clip from the faces")
+    s.add_argument("--style", default="pop", choices=["pop", "clean", "boxed", "serif"], help="caption look")
+    s.add_argument("--title-seconds", type=float, help="show the hook title only for the first N seconds (default: whole clip)")
+    s.add_argument("--section", help="only this part of a long VOD, seconds, e.g. 3600-5400")
+    s.add_argument("--browser", help="use this browser's login for members-only / age-gated videos")
+    s.add_argument("--no-chat", action="store_true", help="don't download chat replay")
+    s.add_argument("--no-drive", action="store_true", help="keep clips local, don't upload")
+    s.add_argument("--plan", action="store_true", help="rank and list the moments, don't render")
+    s.add_argument("--job", help="job folder name (default from the video id)")
+    s.add_argument("--out", default="content/clips", help="where jobs go (default content/clips)")
+    s.add_argument("--live", action="store_true", help="the URL is live: record and clip in real time until it ends")
+    s.add_argument("--segment", type=int, default=180, help="live: seconds per processing segment (default 180)")
+    s.add_argument("--per-segment", type=int, default=2, help="live: most clips per segment (default 2)")
+    s.add_argument("--max-hours", type=float, default=12, help="live: stop recording after this long")
+    s.add_argument("--from-segments", metavar="DIR", help="live: re-process an existing segments folder")
+    s.add_argument("--detect-model", default="base", help="live: fast whisper model used only to find moments (default base)")
+    s.add_argument("--discover", metavar="TOPIC", help='clip the most-watched live streams about TOPIC at once, e.g. "gta 6"')
+    s.add_argument("--top", type=int, default=3, help="discover: streams to clip at the same time (default 3)")
+    s.add_argument("--extra", nargs="*", help="discover: more live URLs to include first (e.g. TikTok lives)")
+    s.add_argument("--latest", metavar="TOPIC", help='collect the newest uploaded clips about TOPIC into Drive (reference), every --every min')
+    s.add_argument("--min-views", type=int, default=1000, help="latest: save uploads past this many views (default 1000)")
+    s.add_argument("--min-per-hour", type=int, default=100, help="latest: ...or rising this many views per hour (default 100)")
+    s.add_argument("--spikes", action="store_true",
+                   help="discover: fast mode for many streams: clip only what chat/audio react to, judged by Claude")
+    s.add_argument("--quality", default="720p", choices=["720p", "1080p"], help="spikes: recording quality (720p saves disk)")
+    s.add_argument("--buffer", type=float, default=8, help="spikes: minutes of each stream kept on disk (default 8)")
+    s.add_argument("--max-streams", type=int, help="discover: stop after this many streams in total")
+    s.add_argument("--watch", action="store_true", help="the URL is a channel: clip each new VOD, and live streams")
+    s.add_argument("--every", type=float, default=15, help="watch: minutes between checks (default 15)")
+    s.add_argument("--backfill", type=int, default=1, help="watch: how many existing videos to clip on first run")
+
+    s = cmd("drive", cmd_drive, "the Google Drive clip library: init, status, posted <clip>, push <job dir>")
+    s.add_argument("action", choices=["init", "status", "posted", "push"])
+    s.add_argument("name", nargs="?", help="posted: clip name/title words; push: job folder")
+
+    s = cmd("fetch", cmd_fetch, "download a song, clip or 360cities panorama by URL or search (+ source record and index)")
     s.add_argument("url", nargs="?")
     s.add_argument("--search", metavar="QUERY", help="take the top YouTube result for QUERY")
     s.add_argument("--list", nargs="?", const="", metavar="FILTER", help="list downloads (optionally filtered)")
@@ -475,8 +682,33 @@ def main(argv=None):
     s.add_argument("--section", help="seconds, e.g. 12-20")
     s.add_argument("--doctor", action="store_true", help="show which yt-dlp is used and how fresh it is")
     s.add_argument("--update", action="store_true", help="update the private yt-dlp to the nightly build now")
+    s.add_argument("--pano-width", type=int, metavar="PX", help="360cities: cap the equirectangular width (default: full detail)")
+    s.add_argument("--faces", action="store_true", help="360cities: also save the six cube faces")
     s.add_argument("--license")
     s.add_argument("--out")
+
+    s = cmd("places", cmd_places, "Google Maps places (hotels, restaurants, cafes, sights) per city as CSV")
+    s.add_argument("action", choices=["scrape", "list", "doctor", "update"])
+    s.add_argument("cities", nargs="*", help="kathmandu/ktm lalitpur bhaktapur chitwan pokhara, or all")
+    s.add_argument("--what", help='comma-separated searches (default "hotels,restaurants,cafes,tourist attractions,bars")')
+    s.add_argument("--depth", type=int, default=10, help="how far to scroll each search (default 10, ~100+ places)")
+    s.add_argument("--email", action="store_true", help="also visit websites for email addresses (slower)")
+    s.add_argument("--lang", default="en")
+    s.add_argument("-c", "--concurrency", type=int)
+    s.add_argument("--fresh", action="store_true", help="start over instead of adding to earlier results")
+    s.add_argument("--keep-all", action="store_true", help="keep places outside the city radius")
+    s.add_argument("--find", metavar="WORD", help="list: only places matching WORD")
+    s.add_argument("--top", type=int, default=10, help="list: how many per city")
+    s.add_argument("--out", help="folder (default ~/.contentkit/places)")
+
+    s = cmd("campaigns", cmd_campaigns, "latest paid clipping campaigns (rates, budgets, platforms) as CSV + brief")
+    s.add_argument("--topic", help='only campaigns matching these words, e.g. "gta 6", kai, streamer')
+    s.add_argument("--min-rate", type=float, help="only $X+/1K campaigns (pools always kept)")
+    s.add_argument("--details", action="store_true", help="also read each campaign page: per-platform rates, caps, status")
+    s.add_argument("--max-details", type=int, default=60, help="details: at most this many pages (default 60)")
+    s.add_argument("--drive", action="store_true", help="copy LATEST.md + campaigns.csv to Drive/Clipping Campaigns")
+    s.add_argument("--sources", action="store_true", help="list the sources and why each is or isn't read automatically")
+    s.add_argument("--out", help="folder (default content/campaigns)")
 
     s = cmd("analyze", cmd_analyze, "critique an edit: hook, pacing, dead air, loudness, defects, score")
     s.add_argument("video")
@@ -513,14 +745,29 @@ def main(argv=None):
     s = cmd("private", cmd_private, "private mode: content stays on this machine")
     s.add_argument("state", choices=["on", "off", "status"])
 
-    s = cmd("skill", cmd_skill, "install the Claude Code skill into a project or globally")
+    s = cmd("skill", cmd_skill, "install the Claude Code skills (contentkit + social-post) into a project or globally")
     s.add_argument("action", choices=["install", "show"])
     s.add_argument("target", nargs="?", default="global", help="project folder, or 'global' (~/.claude)")
+    s.add_argument("--only", choices=["all", "contentkit", "social-post"], default="all",
+                   help="install just one skill (show: which SKILL.md to print)")
 
     s = cmd("template", cmd_template, "start a job from a template (birthday-remix, hotel-remix)")
     s.add_argument("action", choices=["list", "new"])
     s.add_argument("name", nargs="?")
     s.add_argument("dest", nargs="?")
+
+    s = cmd("remake", cmd_remake, "Viggle Remake: replace the people in a video with character images")
+    s.add_argument("video", help="driving video (5-16 s, or up to 60 s with --mode agent)")
+    s.add_argument("-c", "--character", action="append", required=True,
+                   help="character image; repeat for several (order matches <Character1>, <Character2>...)")
+    s.add_argument("-p", "--prompt", help="which person each image replaces, e.g. '<Character1> the man in the tan suit'")
+    s.add_argument("--prompt-file", help="read the prompt from a file")
+    s.add_argument("--mode", default="planner", choices=["normal", "planner", "agent"],
+                   help="normal 1, planner 5, agent 10 credits per second (default planner)")
+    s.add_argument("--watermark", action="store_true")
+    s.add_argument("--resume", metavar="ANIM_ID", help="pick up a job already submitted")
+    s.add_argument("--estimate", action="store_true", help="print the cost and exit")
+    s.add_argument("-o", "--output")
 
     cmd("formats", lambda a: [print(f"{k:<10} {v['w']}x{v['h']}") for k, v in FORMATS.items()],
         "list output sizes")

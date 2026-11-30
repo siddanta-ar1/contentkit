@@ -1,0 +1,16 @@
+# A clipping-campaign brief (Content Rewards / Vyro / a streamer's own program).
+# The campaign's own brief is the binding rule set: copy its numbers and wording here verbatim.
+# Clips that break a rule are rendered but kept in Drive "Held Back/", never in "Ready to Post/".
+name: "Example streamer clipping campaign"
+min_seconds: 15
+max_seconds: 59            # many briefs say "under 60s"; Shorts allow up to 3 min if the brief does
+target_seconds: 35
+credit: "@streamerhandle"  # exact handle from the brief: burned on screen + in every caption
+credit_on_screen: true
+hashtags_required: ["#streamerhandle"]
+hashtags_max: 5
+disclosure: true           # paid per view = advertising: "#ad" first + on-screen "Ad" label
+captions: true             # burned-in word captions
+banned_words: ["giveaway", "guaranteed returns", "link in bio"]
+platforms: [youtube, tiktok, instagram, facebook]
+min_score: 50

@@ -52,7 +52,7 @@ def update(nightly=False):
             _log("setting up a private, up-to-date yt-dlp (one time)...")
             TOOL.parent.mkdir(parents=True, exist_ok=True)
             subprocess.run([sys.executable, "-m", "venv", str(TOOL)], check=True, capture_output=True)
-        cmd = [str(PY), "-m", "pip", "install", "-q", "-U", "yt-dlp[default]"]
+        cmd = [str(PY), "-m", "pip", "install", "-q", "-U", "yt-dlp[default,curl-cffi]", "secretstorage"]  # curl-cffi: TikTok; secretstorage: Chrome logins on Linux
         if nightly:
             cmd.insert(5, "--pre")   # yt-dlp publishes nightlies to PyPI as pre-releases
         subprocess.run(cmd, check=True, capture_output=True, timeout=300)
