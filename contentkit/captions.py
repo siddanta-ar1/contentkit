@@ -42,6 +42,35 @@ def transcribe(audio, model="small", language=None):
         return None
 
 
+def snap_to_script(timed, script):
+    """Keep whisper's word timing but restore the script's spelling.
+
+    When the voice was synthesised from a known script, the script is the truth: whisper mishears local names
+    ("Bharatpur" -> "Bear Report", "Chitwan fog" -> "Shit When Fogged"). Words that match keep their own timing;
+    runs that differ get the script's words spread evenly over the time whisper heard there.
+    """
+    import difflib
+    script_words = script.split()
+    if not timed or not script_words:
+        return timed
+    norm = lambda w: re.sub(r"\W", "", w.lower())
+    sm = difflib.SequenceMatcher(a=[norm(t) for _, _, t in timed], b=[norm(w) for w in script_words], autojunk=False)
+    out = []
+    for tag, i1, i2, j1, j2 in sm.get_opcodes():
+        if tag == "equal":
+            out += [(timed[i1 + k][0], timed[i1 + k][1], script_words[j1 + k]) for k in range(i2 - i1)]
+        elif j2 > j1:
+            if i2 > i1:
+                start, end = timed[i1][0], timed[i2 - 1][1]
+            else:  # script words whisper didn't hear at all: fit them into the gap
+                start = timed[i1 - 1][1] if i1 > 0 else timed[0][0]
+                end = timed[i1][0] if i1 < len(timed) else start + 0.3 * (j2 - j1)
+            end = max(end, start + 0.12 * (j2 - j1))
+            step = (end - start) / (j2 - j1)
+            out += [(start + k * step, start + (k + 1) * step, script_words[j1 + k]) for k in range(j2 - j1)]
+    return out
+
+
 def align_script(text, total, lead=0.1, tail=0.25):
     """Approximate word timings: duration proportional to letters, extra pause after punctuation."""
     words = text.split()
