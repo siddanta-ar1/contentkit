@@ -134,6 +134,16 @@ def cmd_clean(a):
 
 def cmd_master(a):
     from .audio import master
+    from . import ff
+    if any(s["codec_type"] == "video" and not s.get("disposition", {}).get("attached_pic")
+           for s in ff.probe(a.input)["streams"]):
+        # a video: normalise the audio, copy the picture untouched (writing .wav here dropped the video)
+        out = a.output or str(Path(a.input).with_name(Path(a.input).stem + "_master.mp4"))
+        ff.run(["-i", a.input, "-map", "0:v:0", "-map", "0:a:0", "-c:v", "copy",
+                "-af", f"loudnorm=I={a.lufs}:TP={a.tp}:LRA=11", "-c:a", "aac", "-b:a", "192k", "-ar", "48000",
+                "-movflags", "+faststart", out])
+        print(out)
+        return
     out = a.output or str(Path(a.input).with_name(Path(a.input).stem + "_master.wav"))
     print(json.dumps(master(a.input, out, {"I": a.lufs, "TP": a.tp, "LRA": 11}), indent=2))
     print(out)
@@ -319,7 +329,7 @@ def cmd_whop(a):
         return
     whop.make(bounty, videos=a.video, n=a.n, out_root=a.out, use_unclear=not a.source_only, section=a.section,
               model=a.model, llm=a.llm, layout=a.layout, style=a.style, browser=a.browser,
-              drive=not a.no_drive)
+              drive=not a.no_drive, brief_path=a.brief)
 
 
 def cmd_analyze(a):
@@ -659,9 +669,10 @@ def main(argv=None):
                    help="who ranks moments: claude CLI, Anthropic API, or signals only")
     s.add_argument("--llm-model", help="model for the ranking calls (e.g. sonnet, opus, claude-opus-5-5)")
     s.add_argument("--workers", type=int, default=3, help="parallel Claude ranking calls (default 3)")
-    s.add_argument("--layout", default="auto", choices=["auto", "track", "stack", "fit", "center"],
+    s.add_argument("--layout", default=None, choices=["auto", "track", "stack", "fit", "zoom", "center"],
                    help="9:16 framing: auto picks per clip from the faces")
-    s.add_argument("--style", default="pop", choices=["pop", "clean", "boxed", "serif"], help="caption look")
+    s.add_argument("--style", default=None, choices=["pop", "clean", "boxed", "serif", "punch"],
+                   help="caption look (default: the brief's caption_style, else pop)")
     s.add_argument("--title-seconds", type=float, help="show the hook title only for the first N seconds (default: whole clip)")
     s.add_argument("--section", help="only this part of a long VOD, seconds, e.g. 3600-5400")
     s.add_argument("--browser", help="use this browser's login for members-only / age-gated videos")
@@ -743,10 +754,13 @@ def main(argv=None):
     s.add_argument("--section", help="only this part of a long source, seconds, e.g. 600-1800")
     s.add_argument("--model", default="auto", help="whisper model (see contentkit clip)")
     s.add_argument("--llm", default="auto", choices=["auto", "claude", "api", "none"])
-    s.add_argument("--layout", default="auto", choices=["auto", "track", "stack", "fit", "center"])
-    s.add_argument("--style", default="pop", choices=["pop", "clean", "boxed", "serif"])
+    s.add_argument("--layout", default=None, choices=["auto", "track", "stack", "fit", "zoom", "center"],
+                   help="default: the brief's layout, else auto")
+    s.add_argument("--style", default=None, choices=["pop", "clean", "boxed", "serif", "punch"],
+                   help="caption look (default: the brief's caption_style, else pop)")
     s.add_argument("--browser", help="browser login for members-only source videos")
     s.add_argument("--no-drive", action="store_true", help="make: don't copy upload/ to the shared Drive folder")
+    s.add_argument("--brief", help="make: hand-tuned clip brief YAML instead of the one read from the bounty text")
     s.add_argument("--all", action="store_true", help="list: include closed/scheduled bounties")
     s.add_argument("--any-goal", action="store_true", help="list: not only clipping bounties")
     s.add_argument("--json", action="store_true", help="list: raw JSON")
