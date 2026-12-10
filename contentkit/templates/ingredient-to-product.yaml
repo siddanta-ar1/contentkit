@@ -1,0 +1,37 @@
+# Ingredient -> product (8-12 s): the raw ingredient is squeezed/poured/crushed and becomes the product.
+# Says "made with real <ingredient>" without words. Herbal oil, skincare, juice, tea, honey, spices, ghee, coffee.
+#   1. Generate the hero shot (Kling / Veo / Higgsfield, 9:16, 5-6 s, one continuous take):
+#      "Macro studio shot, a hand squeezes a fresh <ingredient> above an empty clear <tube/bottle>,
+#       the <liquid colour> liquid streams in and fills it, the container becomes the finished <brand> product,
+#       flat <ingredient colour> background, whole <ingredients> resting at the base, soft daylight, shallow focus"
+#      Or film it for real: the empty container first, then the filled product, locked-off tripod, matched framing.
+#   2. contentkit video ingredient-to-product.yaml -o out/ingredient.mp4 && contentkit analyze out/ingredient.mp4
+# Rules: background colour comes from the ingredient; one unbroken camera move; no text until the product is whole;
+#   a single soft sound on the fill (sparkle/pop), nothing on the squeeze.
+name: ingredient-<product>
+brand: {preset: fresh}
+format: reel
+platform: reels
+captions: false
+transition: cut
+transition_sfx: null
+
+music:
+  file: <path/to/calm-song.mp3>
+  start: hook
+  volume: 0.4
+
+scenes:
+  - video: media/ingredient.mp4      # squeeze -> fill -> product (from step 1)
+    start: 0
+    duration: 6
+    sfx: [{name: sparkle, at: 4.2, volume: 0.55}]
+  - image: media/product.jpg         # clean packshot on the same coloured background
+    move: in
+    duration: 2.5
+    # no text on the packshot: the references keep the product clean
+  - color: "<#ingredient colour>"
+    duration: 2.5
+    kicker: "<brand>"
+    title: "Made with real *<ingredient>*"
+    body: "<benefit in 4-6 words> · <where to buy, price>"

@@ -67,7 +67,8 @@ def _card(scene, w, h, brand, platform, caption_band=0):
     p = Page(w, h, brand, insets=_insets(w, h, platform, caption_band))
     p.fill(bg)
     u = p.u
-    st = p.display_style(fg, (17 if p.tall else 11) * u, em_color=brand.accent if bg != brand.accent else fg)
+    scale = float(scene.get("title_scale", 1))   # >1 for kinetic one-word cards that should fill the frame
+    st = p.display_style(fg, (17 if p.tall else 11) * u * scale, em_color=brand.accent if bg != brand.accent else fg)
     title = typo.fit(scene.get("title", ""), st, p.span(0, 11), height=(p.bottom - p.top) * 0.45, max_lines=5)
     body = None
     if scene.get("body"):

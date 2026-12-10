@@ -1,0 +1,37 @@
+# Kinetic text + product reveal (7-10 s): one big word per beat on a flat colour, then hands lift the product.
+# Needs only one product photo or clip. Good for gift sets, launches, offers (salon, cafe, skincare, shop).
+#   1. Shoot or generate the reveal: hands rise from the bottom of frame holding the open box/product,
+#      flat background in the brand colour. AI prompt (Kling / Veo / Higgsfield, 9:16, 3-4 s):
+#      "Two hands rise from the bottom of the frame holding an open <product/gift box>, studio light,
+#       flat <colour> background, soft shadow, slow upward move, product stays centred and sharp"
+#   2. contentkit video kinetic-gift.yaml -o out/kinetic.mp4 && contentkit analyze out/kinetic.mp4
+# Rules: background = the product's main colour (or its complement); type = high-contrast serif in ONE colour
+#   taken from the product; one word per beat, stretch vowels for voice ("Heeeyyy", "Aaannnd"); no captions.
+name: kinetic-<product>
+brand: {preset: editorial}
+format: reel
+platform: reels
+captions: false
+transition: cut
+transition_sfx: null                 # the beat is the transition
+
+music:
+  file: <path/to/upbeat-song.mp3>
+  start: hook
+  sync: beat
+  volume: 0.5
+
+scenes:
+  - {color: "<#bg, e.g. #e9c9bd>", beats: 1, title: "*Heeeyyy*", title_scale: 2.2}
+  - {color: "<#bg>", beats: 1, title: "Still looking for a *gift?*", title_scale: 1.3}
+  - {color: "<#bg>", beats: 1, title: "*This*", title_scale: 2.2}
+  - video: media/reveal.mp4          # the hands-reveal clip from step 1
+    start: 0
+    beats: 4
+    sfx: [{name: sparkle, at: 0.4, volume: 0.6}]
+  - {color: "<#bg>", beats: 1, title: "*Aaannnd*", title_scale: 2.2}
+  - color: "<#bg>"
+    beats: 3
+    kicker: "<shop name> · <city>"
+    title: "<offer, e.g. Gift sets from *Rs 1,999*>"
+    body: "<DM to order · link in bio>"

@@ -1,0 +1,36 @@
+# Wipe reveal (7-10 s): a hand wipes frost / steam / dust off glass and the styled product set appears behind it.
+# Seasonal and cosy: Christmas, winter offers, Dashain/Tihar (swap frost for diyo smoke or marigold petals).
+#   1. Generate (Kling / Veo / Higgsfield, 9:16, 5 s): "A gloved hand wipes a frosted window from the inside,
+#      revealing <products> styled as cute characters (<earmuffs / beanie / tika / marigold>) among
+#      <Christmas trees and baubles / diyos and flowers>, warm light, shallow focus, cosy festive mood"
+#      Real shoot: spray-frost a pane of glass, shoot through it, wipe once in a single move.
+#   2. contentkit video wipe-reveal.yaml -o out/wipe.mp4 && contentkit analyze out/wipe.mp4
+# Rules: the wipe is the hook, so it starts in the first second; dress the products (props make them characters);
+#   one whoosh on the wipe; the caption asks a playful question ("Toothpaste as a gift?").
+name: wipe-<product>
+brand: {preset: editorial}
+format: reel
+platform: reels
+captions: false
+transition: cut
+transition_sfx: null
+
+music:
+  file: <path/to/festive-song.mp3>
+  start: hook
+  volume: 0.4
+
+scenes:
+  - video: media/wipe.mp4            # the wipe reveal from step 1
+    start: 0
+    duration: 5
+    sfx: [{name: whoosh, at: 0.5, volume: 0.6}, {name: sparkle, at: 2.0, volume: 0.45}]
+  - image: media/product-set.jpg
+    move: in
+    duration: 2.5
+    # no text on the packshot: the references keep the product clean
+  - color: "<#festive colour, e.g. #7a1f2b>"
+    duration: 2.5
+    kicker: "<brand> · <season>"
+    title: "<playful question, e.g. Toothpaste as a *gift?*>"
+    body: "<offer or gift set name> · <order link / DM>"

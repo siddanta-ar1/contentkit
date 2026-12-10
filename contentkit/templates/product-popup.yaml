@@ -1,0 +1,37 @@
+# Catalog comes to life (12-15 s): miniature 3D products rise off a catalog / menu / brochure page.
+# Furniture, interiors, real estate (floor plan -> room), restaurants (menu -> dish), hotels (brochure -> room).
+#   1. Generate 2 shots (Kling / Veo / Higgsfield, 9:16, 5 s each, macro, shallow focus, warm daylight on a wooden table):
+#      A: "An open <catalog/menu> page on a table; a miniature 3D <hero product> rises out of the printed photo
+#          and stands on the paper, realistic materials, the printed text stays sharp"
+#      B: "Same page, the whole <room set / dish platter> assembles itself in miniature around it, slow push-in"
+#      Use your real product photo as the image reference so the miniature matches the actual item.
+#   2. contentkit video product-popup.yaml -o out/popup.mp4 && contentkit analyze out/popup.mp4
+# Rules: real paper texture and readable print sell the illusion; pops land on the beat; end on the caption question
+#   ("Which piece belongs in your living room?") to pull comments.
+name: popup-<product>
+brand: {preset: editorial}
+format: reel
+platform: reels
+captions: false
+transition: {type: fade, duration: 0.3}
+transition_sfx: null
+
+music:
+  file: <path/to/soft-song.mp3>
+  start: hook
+  volume: 0.4
+
+scenes:
+  - video: media/popup-a.mp4
+    start: 0
+    duration: 5
+    sfx: [{name: pop, at: 1.6, volume: 0.6}]
+  - video: media/popup-b.mp4
+    start: 0
+    duration: 5
+    sfx: [{name: pop, at: 1.0, volume: 0.5}, {name: pop, at: 2.2, volume: 0.5}, {name: sparkle, at: 3.4, volume: 0.4}]
+  - color: "<#warm neutral, e.g. #efe6da>"
+    duration: 3
+    kicker: "<brand> · <collection>"
+    title: "Which piece belongs in *your <room>?*"
+    body: "<shop / showroom · link in bio>"

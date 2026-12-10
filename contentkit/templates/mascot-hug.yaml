@@ -1,0 +1,36 @@
+# Mascot hugs the product (8-10 s): a 3D character walks into a styled scene and hugs / carries the product.
+# Gives warmth to a plain pack (skincare tube, snack, drink). Mascot ideas: gingerbread man, momo, tea cup,
+# the brand's animal, a seasonal character (snowman for winter, diyo for Tihar).
+#   1. Generate (Kling / Veo / Higgsfield, 9:16, 6 s): "A cute 3D <mascot> wearing <hat/prop> walks in from the right
+#      across <snowy night scene with baubles / festive set>, stops next to the <product> and hugs it, the product
+#      label faces camera and stays sharp, Pixar-style lighting, shallow focus". Give the product photo as reference.
+#   2. contentkit video mascot-hug.yaml -o out/mascot.mp4 && contentkit analyze out/mascot.mp4
+# Rules: the label must stay readable through the hug; 1 sound on the hug (boing or pop), soft bells under it;
+#   keep the same mascot across a series so it becomes the brand's character.
+name: mascot-<product>
+brand: {preset: noir}
+format: reel
+platform: reels
+captions: false
+transition: cut
+transition_sfx: null
+
+music:
+  file: <path/to/festive-or-cute-song.mp3>
+  start: hook
+  volume: 0.4
+
+scenes:
+  - video: media/mascot.mp4
+    start: 0
+    duration: 6
+    sfx: [{name: pop, at: 3.0, volume: 0.6}, {name: sparkle, at: 3.3, volume: 0.4}]
+  - image: media/product.jpg
+    move: in
+    duration: 2
+    # no text on the packshot: the references keep the product clean
+  - color: "<#scene colour, e.g. #14213d>"
+    duration: 2.5
+    kicker: "<brand>"
+    title: "<product>: *<one benefit>*"
+    body: "<season / offer line> · <where to buy>"
