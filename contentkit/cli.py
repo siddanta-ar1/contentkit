@@ -793,6 +793,10 @@ def main(argv=None):
     s.add_argument("--only", choices=["all", "contentkit", "social-post"], default="all",
                    help="install just one skill (show: which SKILL.md to print)")
 
+    from .learn import cli as learn_cli
+    s = cmd("learn", lambda a: learn_cli.main(a), "learn from a reference library: ingest, measure, train, score, brief")
+    learn_cli.add_args(s)
+
     s = cmd("template", cmd_template, "start a job from a template (birthday-remix, hotel-remix)")
     s.add_argument("action", choices=["list", "new"])
     s.add_argument("name", nargs="?")
