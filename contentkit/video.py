@@ -453,14 +453,16 @@ def prepare_voice(recipe, work, log=print):
     script = vo.get("text")
     if not (vo.get("file") or script):
         return None, 0.0, 0.0, None
+    engine = ""
     if vo.get("file"):
         raw = Path(vo["file"])
     else:
         raw, engine = synthesize(script, work / "voice_raw.wav", vo.get("engine", "auto"), vo.get("voice"),
-                                 vo.get("speed", 1.0))
+                                 vo.get("speed", 1.0), vo.get("style"), vo.get("pitch", 0), vo.get("takes"), log=log)
         log(f"voiceover: {engine}")
     voice = raw
-    clean = vo.get("clean", "normal" if vo.get("file") else "light")
+    # recordings get the full chain; TTS a light one; the Swar voices none (every chain lowered their realism score)
+    clean = vo.get("clean", "normal" if vo.get("file") else False if engine.startswith("nepali") else "light")
     if clean:
         voice = audio.clean_voice(raw, work / "voice.wav", clean)
     length = ff.duration(voice)

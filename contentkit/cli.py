@@ -254,8 +254,24 @@ def cmd_brand(a):
 
 
 def cmd_tts(a):
-    from .voice import synthesize
-    path, engine = synthesize(a.text, a.output, a.engine, a.voice, a.speed)
+    from .voice import demo, enroll_voice, setup_nepali, synthesize
+    if a.enroll:
+        if not a.recording:
+            raise SystemExit("give the recordings: --enroll NAME --recording a.wav [--recording b.m4a] --gender male")
+        enroll_voice(a.enroll, a.recording, a.gender)
+        return
+    if a.setup:
+        setup_nepali()
+        if not (a.text or a.demo):
+            return
+    if a.demo:
+        demo(a.demo, a.takes or 2)
+        return
+    if not a.text:
+        raise SystemExit("give the text to say (or --setup)")
+    text = Path(a.text[1:]).read_text() if a.text.startswith("@") else a.text
+    pitch = a.pitch if a.pitch in ("very-low", "low", "mid", "high", "very-high") else float(a.pitch)
+    path, engine = synthesize(text, a.output, a.engine, a.voice, a.speed, a.style, pitch, a.takes)
     print(f"{path} ({engine}, {ff.duration(path):.1f}s)")
 
 
@@ -639,8 +655,6 @@ def cmd_palette(a):
 def cmd_font(a):
     from .sources import fonts
     print(fonts.get(a.family, a.weight, "italic" if a.italic else "normal", a.subset))
-
-
 def cmd_remake(a):
     from . import viggle
     prompt = Path(a.prompt_file).read_text().strip() if a.prompt_file else a.prompt
@@ -758,12 +772,20 @@ def main(argv=None):
     s.add_argument("--license")
     s.add_argument("--force", action="store_true")
 
-    s = cmd("tts", cmd_tts, "text to speech")
-    s.add_argument("text")
+    s = cmd("tts", cmd_tts, "text to speech (Nepali + English neural voices: --voice maya / aarav)")
+    s.add_argument("text", nargs="?", help="text to say, or @file.txt")
     s.add_argument("-o", "--output", default="voice.wav")
-    s.add_argument("--engine", default="auto", choices=["auto", "piper", "espeak"])
-    s.add_argument("--voice")
+    s.add_argument("--engine", default="auto", choices=["auto", "nepali", "piper", "espeak"])
+    s.add_argument("--voice", help="maya (female) / aarav (male) for Nepali + English, or a piper .onnx")
+    s.add_argument("--style", default="neutral", help="neutral warm happy excited sad calm serious story urgent")
+    s.add_argument("--pitch", default="0", help="semitones (-7..7) or very-low / low / mid / high / very-high")
+    s.add_argument("--takes", type=int, help="candidates per sentence; the most accurately read wins (default 4)")
     s.add_argument("--speed", type=float, default=1.0)
+    s.add_argument("--setup", action="store_true", help="install the Nepali voices (one time, about 3.5 GB)")
+    s.add_argument("--demo", metavar="DIR", help="render an audition set of both voices, all styles and pitches")
+    s.add_argument("--enroll", metavar="NAME", help="make a voice from real recordings of one consenting speaker")
+    s.add_argument("--recording", action="append", help="with --enroll: a recording (repeat for more), 20-60 s in all")
+    s.add_argument("--gender", default="voice", help="with --enroll: female / male")
 
     s = cmd("captions", cmd_captions, "burn styled word-by-word captions onto a video (+ optional SRT)")
     s.add_argument("input")
