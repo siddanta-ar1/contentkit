@@ -1,12 +1,12 @@
 """contentkit command line. `contentkit <command> -h` for options.
 
 Design      poster, post, print, looks, layouts, brand, safezone
-Plan        shotlist, hooks, reference, places
+Plan        shotlist, hooks, reference, reverse, places
 Video       video, template, cut, textcut, captions, proof, analyze
 Audio       beats, clean, master, tts, sfx
 Clipping    clip, drive
-Assets      fetch, formats
-Setup       skill, private, config
+Assets      fetch, canva, formats
+Setup       skill, private, config, rea
 """
 import argparse
 import json
@@ -524,6 +524,41 @@ def cmd_drive(a):
         drive.publish(job, meta, made, held)
 
 
+def cmd_canva(a):
+    from . import canva
+    if a.login:
+        return canva.login()
+    if not a.urls:
+        raise SystemExit("give a file of Canva links, or --login")
+    failed = canva.run(a.urls, a.output, a.format, a.templates, a.headless, a.timeout, sync=a.sync)
+    if failed:
+        raise SystemExit(1)
+
+
+def cmd_reverse(a):
+    from . import rea
+    try:
+        rea.reverse(a.target, a.output, a.observe_ms, a.headless, a.transcribe)
+    except rea.ReaError as e:
+        raise SystemExit(f"reverse failed: {e}")
+
+
+def cmd_rea(a):
+    import json as _json
+    from . import rea
+    try:
+        if a.action == "setup":
+            rea.setup(force=a.force)
+        elif a.action == "doctor":
+            raise SystemExit(rea.doctor())
+        elif a.action == "mcp-config":
+            print(_json.dumps({"mcpServers": {"rea": rea.mcp_config()}}, indent=2))
+        else:
+            raise SystemExit(rea.passthrough(a.args))
+    except rea.ReaError as e:
+        raise SystemExit(f"rea: {e}")
+
+
 def cmd_remake(a):
     from . import viggle
     prompt = Path(a.prompt_file).read_text().strip() if a.prompt_file else a.prompt
@@ -829,6 +864,31 @@ def main(argv=None):
     s.add_argument("--resume", metavar="ANIM_ID", help="pick up a job already submitted")
     s.add_argument("--estimate", action="store_true", help="print the cost and exit")
     s.add_argument("-o", "--output")
+
+    s = cmd("canva", cmd_canva, "bulk-download Canva designs from a file of links (one per line)")
+    s.add_argument("urls", nargs="?", help="text file of Canva links")
+    s.add_argument("--login", action="store_true", help="open Chrome to log in to Canva once")
+    s.add_argument("-o", "--output", default="out/canva", help="download folder (default out/canva)")
+    s.add_argument("--format", default="auto", choices=["auto", "png", "jpg", "pdf", "mp4", "gif"],
+                   help="auto: MP4 when Canva suggests video, else PNG")
+    s.add_argument("--templates", action="store_true",
+                   help="for template links, add a copy to your account and download it")
+    s.add_argument("--headless", action="store_true", help="no window (Canva may block this)")
+    s.add_argument("--timeout", type=int, default=600, help="seconds to wait for one export (default 600)")
+    s.add_argument("--sync", metavar="HOST:DIR", help="also copy downloads there after each design (rsync over ssh)")
+
+    s = cmd("reverse", cmd_reverse,
+            "reverse-engineer a video, web page, app, capture or file (REA + contentkit analysers)")
+    s.add_argument("target", help="video/web link, .har/.saz, Playwright trace.zip, app folder/.asar, or any file")
+    s.add_argument("-o", "--output", help="folder (default research/reverse/<name>)")
+    s.add_argument("--observe-ms", type=int, default=4000, help="how long REA watches a web page (default 4000)")
+    s.add_argument("--headless", action="store_true", help="web pages: no browser window")
+    s.add_argument("--transcribe", action="store_true", help="videos: also transcribe speech")
+
+    s = cmd("rea", cmd_rea, "REA (Reverse Engineer Anything): setup, doctor, mcp-config, or `rea run -- <rea args>`")
+    s.add_argument("action", choices=["setup", "doctor", "mcp-config", "run"])
+    s.add_argument("args", nargs="*", help="for run: the rea command and its flags (put -- before flags)")
+    s.add_argument("--force", action="store_true", help="setup: reinstall Node and REA")
 
     cmd("formats", lambda a: [print(f"{k:<10} {v['w']}x{v['h']}") for k, v in FORMATS.items()],
         "list output sizes")
