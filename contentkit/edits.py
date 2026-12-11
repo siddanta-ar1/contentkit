@@ -106,7 +106,7 @@ def zoom_filter(scene, w, h, fps):
         return None
     at, hold = float(z.get("at", 1.0)), float(z.get("hold", 1.2))
     scale = float(z.get("scale", 2.0))
-    fx, fy = z.get("focus", (0.5, 0.4))
+    fx, fy = z.get("focus", (0.5, 0.4)) if isinstance(z.get("focus"), (list, tuple)) else (0.5, 0.4)
     p = f"min(max((it-{at})/0.15,0),1)"
     on = f"between(it,{at},{at + hold})"
     zoom = f"if({on},1+{scale - 1}*{_ease(p)},1)"

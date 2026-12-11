@@ -59,6 +59,20 @@ def cmd_sfx(a):
             print(f"{name:<16} {meta['license']:<28} {meta.get('source', '')}")
     elif a.action == "add":
         print(sfx.add_sfx(a.target, a.name, a.source or "", a.license or ""))
+    elif a.action == "import":
+        sfx.import_pack(a.target, a.name or Path(a.target).stem, a.license or "UNKNOWN - check before publishing", a.source or "")
+    elif a.action == "get":
+        if not a.target:
+            print("known CC0 packs: " + ", ".join(sfx.KNOWN_PACKS))
+        else:
+            sfx.get_pack(a.target)
+    elif a.action == "freesound":
+        sfx.get_freesound(a.target, a.name)
+    elif a.action == "roles":
+        man = sfx.list_sfx()
+        for role in sfx.ROLES:
+            takes = [k for k, v in man.items() if v.get("role") == role]
+            print(f"{role:<8} {len(takes):>3} recordings" + (f"  e.g. {takes[0]}" if takes else "  (synth fallback)"))
     elif a.action == "play":
         player = shutil.which("ffplay")
         subprocess.run([player, "-autoexit", "-nodisp", "-loglevel", "error", str(sfx.sfx_path(a.target))])
@@ -618,7 +632,8 @@ def main(argv=None):
     s.add_argument("-o", "--output")
 
     s = cmd("sfx", cmd_sfx, "sound effects library")
-    s.add_argument("action", choices=["init", "list", "add", "play"])
+    s.add_argument("action", choices=["init", "list", "add", "play", "import", "get", "freesound", "roles"],
+                   help="get <pack>: a known CC0 pack · import <zip|folder> --name PACK · freesound <query> --name ROLE")
     s.add_argument("target", nargs="?")
     s.add_argument("--name")
     s.add_argument("--source")

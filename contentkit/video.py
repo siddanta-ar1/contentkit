@@ -18,6 +18,7 @@ Pipeline
 See examples/video/*.yaml for every option.
 """
 import json
+import random
 import re
 import tempfile
 from pathlib import Path
@@ -34,6 +35,7 @@ from .formats import ENCODE, get_format, safe_zone
 from .layouts import Page, _alpha, compose_page
 from .sfx import sfx_path
 from .voice import synthesize
+from . import elements as els, kits, motionfx, smart
 
 XFADES = {"fade", "fadeblack", "fadewhite", "dissolve", "slideleft", "slideright", "slideup", "slidedown",
           "wipeleft", "wiperight", "wipeup", "wipedown", "smoothleft", "smoothright", "smoothup", "smoothdown",
@@ -256,6 +258,9 @@ def _render_scene(i, scene, fmt, brand, work, lut, platform, look, caption_band=
 
     if scene.get("fade"):
         vf += f",fade=t=in:st=0:d=0.3,fade=t=out:st={dur - 0.3}:d=0.3"
+    sfx_chain = motionfx.scene_fx(scene, w, h, fps, dur)
+    if sfx_chain:
+        vf += f",scale={w}:{h},setsar=1," + sfx_chain
     graph, last = pre_graph + [vf + "[base]"], "[base]"
     rise = round(min(w, h) * 0.025)
     p_in, p_graph, last, n_in = edits.pip_graph(scene, w, h, fps, dur, platform, last, n_in)
@@ -283,6 +288,10 @@ def _render_scene(i, scene, fmt, brand, work, lut, platform, look, caption_band=
     o_in, o_graph, last, n_in = edits.overlay_graph(scene, w, h, fps, dur, brand, platform, work, i, last, n_in)
     inputs += o_in
     graph += o_graph
+    e_in, e_graph, last, n_in = els.overlay_graph(scene, w, h, fps, dur, brand, platform, work, i, last, n_in)
+    inputs += e_in
+    graph += e_graph
+    last = motionfx.edges(graph, last, scene, w, h, fps, dur, f"x{i}")
     # RGB stills -> BT.709 limited range explicitly; swscale's default is BT.601, which
     # shifts colours once platforms re-encode.
     graph.append(f"{last}scale={w}:{h}:out_color_matrix=bt709:out_range=tv,format=yuv420p,setsar=1[v]")
@@ -301,11 +310,32 @@ def _render_scene(i, scene, fmt, brand, work, lut, platform, look, caption_band=
 
 # --- timeline -------------------------------------------------------------------------
 
-def _transition(recipe, scene):
-    t = scene.get("transition", recipe.get("transition", "cut"))
+def _style(recipe):
+    """The recipe's edit style when `transition:` names one (energetic, smooth, cinematic ... or auto)."""
+    t = recipe.get("transition")
+    if isinstance(t, dict) and t.get("style"):
+        t = t["style"]
+    if smart.is_style(t):
+        return t
+    if t and not isinstance(t, (str, dict)):
+        raise SystemExit(f"transition: expected a name or a mapping, got {t!r}")
+    return None
+
+
+def _transition(recipe, scene, pick=None):
+    t = scene.get("transition", pick or recipe.get("transition", "cut"))
     t = {"type": t} if isinstance(t, str) else dict(t or {"type": "cut"})
+    if smart.is_style(t["type"]):
+        raise SystemExit(f"'{t['type']}' is an edit style: set it once as the recipe's transition, not on a scene")
+    match = t["type"] == "whip"                 # direction chosen from the footage's motion at render time
+    if match:
+        t["type"] = "whip-right"
+    if motionfx.is_edge(t["type"]):         # whip, zoom-punch, flash ...: a cut with the effect drawn on its edges
+        return {"type": "cut", "edge": t["type"], "duration": 0.0, **({"match": True} if match else {}),
+                **{k: v for k, v in t.items() if k == "sfx"}}
     if t["type"] != "cut" and t["type"] not in XFADES:
-        raise SystemExit(f"Unknown transition '{t['type']}'. Use cut or one of: {', '.join(sorted(XFADES))}")
+        raise SystemExit(f"Unknown transition '{t['type']}'. Use cut, one of: {', '.join(sorted(XFADES))}, "
+                         f"{', '.join(sorted(motionfx.EDGE))}, whip, or an edit style: {', '.join(smart.STYLES)}")
     t.setdefault("duration", 0.4)
     return t
 
@@ -338,7 +368,11 @@ def plan(recipe, voice_end, fps=30, grid=None):
             if not grid:
                 raise SystemExit("`beats:` on a scene needs music with sync/pulse/start: hook")
             s["duration"] = float(s["beats"]) * grid["beat"]
-    trans = [None] + [_transition(recipe, s) for s in scenes[1:]]
+    style = _style(recipe)
+    picks = smart.sequence(style, len(scenes) - 1, seed=recipe.get("title", ""), vertical=False) if style else []
+    if style:   # matched whips: a picked whip becomes `whip`, steered by the footage when it can be read
+        picks = ["whip" if p.startswith("whip-") and recipe.get("match_motion", True) else p for p in picks]
+    trans = [None] + [_transition(recipe, s, picks[k] if style else None) for k, s in enumerate(scenes[1:])]
     # With any xfade in the edit the whole join goes through xfade, where a hard cut is a
     # one-frame fade: it overlaps by one frame, so the timeline must count it.
     mixed = any(t["type"] != "cut" for t in trans[1:])
@@ -485,10 +519,16 @@ def _mix(recipe, joined, voice, delay, cues, total, work, grid=None, music_stop=
         n += 1
     if duck_key:
         graph.append(f"{duck_key}anullsink")
-    for name, at, vol in cues:
-        inputs += ["-i", sfx_path(name).resolve()]
+    vary = recipe.get("sfx_variation", True)
+    for k, (name, at, vol) in enumerate(cues):
+        inputs += ["-i", sfx_path(name, variant=k).resolve()]
         ms = round(max(at, 0) * 1000)
-        graph.append(f"[{n}:a]{fmt},adelay={ms}|{ms},volume={vol}[s{n}]")
+        tone = ""
+        if vary:   # no two hits identical: +-4 % pitch, +-12 % level, the way a real editor's library sounds
+            r = random.Random(f"{name}{k}")
+            tone = f"asetrate={rate}*{r.uniform(0.96, 1.04):.4f},aresample={rate},"
+            vol = float(vol) * r.uniform(0.88, 1.1)
+        graph.append(f"[{n}:a]{fmt},{tone}adelay={ms}|{ms},volume={vol:.3f}[s{n}]")
         mix.append(f"[s{n}]")
         n += 1
     graph.append(f"{''.join(mix)}amix=inputs={len(mix)}:duration=first:normalize=0,alimiter=limit=0.95[aout]")
@@ -503,14 +543,22 @@ def _cues(recipe, scenes, trans, starts, grid=None):
     # on a beat-synced edit the song is the transition; a whoosh only fights it
     tsfx = recipe.get("transition_sfx", None if grid else "whoosh")
     for i, scene in enumerate(scenes):
-        if i and tsfx:
+        edge = trans[i].get("edge") if i else None
+        if edge:   # the effect's own sound (whip, flash, glitch...) unless the recipe or the transition says otherwise
+            snd = trans[i].get("sfx", recipe.get("transition_sfx", motionfx.edge_sound(edge)))
+            if snd:
+                lead = motionfx.EDGE[edge][0] * 0.7
+                cues.append((snd, starts[i] - lead, recipe.get("transition_volume", 0.4 if grid else 0.5)))
+        elif i and tsfx:
             lead = 0.3 if trans[i]["type"] == "cut" else 0.2
             cues.append((tsfx, starts[i] - lead, recipe.get("transition_volume", 0.45)))
         for cue in scene.get("sfx", []):
             cue = {"name": cue} if isinstance(cue, str) else cue
             cues.append((cue["name"], starts[i] + float(cue.get("at", 0)), cue.get("volume", 0.8)))
-        for name, at, vol in edits.auto_cues(scene):
+        for name, at, vol in edits.auto_cues(scene) + motionfx.fx_cues(scene) + els.cues(scene, float(scene["duration"])):
             cues.append((name, starts[i] + at, vol))
+    if recipe.get("sfx_tidy", True):   # one sound per moment, at most 3 a second
+        cues = smart.tidy_cues(cues, per_second=int(recipe.get("sfx_per_second", 3)))
     return cues
 
 
@@ -522,6 +570,64 @@ def _caption_cfg(recipe, brand):
     return {**(brand.captions or {}), **cap}
 
 
+WHIP_FOR = {"left": "whip-left", "right": "whip-right", "up": "whip-up", "down": "whip-down"}
+
+
+def _read_footage(recipe, scenes, trans, w, h, log=print):
+    """Decisions that need to look at the clips: whip direction, face-aimed zooms, elements at `pos: auto`."""
+    flip = 0
+    for k in range(1, len(scenes)):
+        t, prev = trans[k], scenes[k - 1]
+        if not t.get("match"):
+            continue
+        way = None
+        if _scene_kind(prev) == "video":
+            end = float(prev.get("start", 0)) + edits.source_seconds(prev, float(prev["duration"]))
+            way = smart.motion_direction(prev["video"], end)
+        if not way:   # nothing to follow: swing back and forth
+            way, flip = ("left", "right")[flip % 2], flip + 1
+        t["edge"] = WHIP_FOR[way]
+    for i, sc in enumerate(scenes):
+        kind = _scene_kind(sc)
+        if kind not in ("video", "image"):
+            continue
+        hdr = round(h * (0.24 if h > w else 0.18)) if sc.get("header") else 0
+        vh = h - hdr
+        focus = tuple(sc.get("focus", (0.5, 0.5)))
+        z = sc.get("zoom_to")
+        if kind == "video" and isinstance(z, dict) and z.get("focus", "face") == "face" and not sc.get("reframe"):
+            at = float(z.get("at", 1.0)) * float(sc.get("speed", 1.0))
+            ff_ = smart.face_focus(sc["video"], float(sc.get("start", 0)) + at, w, vh, focus)
+            sc["zoom_to"] = {**z, "focus": ff_ or (0.5, 0.4)}
+            if ff_:
+                log(f"  scene {i + 1}: zoom aimed at the face ({ff_[0]:.2f}, {ff_[1]:.2f})")
+        autos = [e for e in sc.get("elements", []) if isinstance(e, dict) and e.get("pos") == "auto"]
+        if not autos:
+            continue
+        taken = [tuple(e["pos"]) for e in sc.get("elements", []) if isinstance(e, dict)
+                 and isinstance(e.get("pos"), (list, tuple))]
+        for e in autos:
+            try:
+                if kind == "video":
+                    t0 = float(sc.get("start", 0)) + float(e.get("at", 0.3)) * float(sc.get("speed", 1.0))
+                    rgb = smart.framed(sc["video"], t0, w, vh, focus)
+                else:
+                    from PIL import Image as _I
+                    im = _I.open(sc["image"]).convert("RGB")
+                    s_ = max(w / im.width, vh / im.height) * 360 / w
+                    im = im.resize((max(round(im.width * s_), 1), max(round(im.height * s_), 1)))
+                    cw, ch = 360, round(360 * vh / w)
+                    ox, oy = round((im.width - cw) * focus[0]), round((im.height - ch) * focus[1])
+                    import numpy as _np
+                    rgb = _np.asarray(im.crop((ox, oy, ox + cw, oy + ch)))
+                spot = smart.quiet_spot(rgb, size=float(e.get("size", els.DEFAULT_SIZE.get(e["type"], 0.3))),
+                                        taken=taken)
+            except Exception:
+                spot = els.DEFAULT_POS.get(e["type"], (0.5, 0.4))
+            e["pos"] = [spot[0], spot[1]]
+            taken.append(tuple(spot))
+
+
 def render_format(recipe, fmt_name, out, work, brand, voice_pack, log=print, grid=None):
     fmt = get_format(fmt_name)
     w, h = fmt["w"], fmt["h"]
@@ -530,6 +636,12 @@ def render_format(recipe, fmt_name, out, work, brand, voice_pack, log=print, gri
     look = recipe.get("look", brand.look)
     lut = fx.lut_for(look, work)
     scenes, trans, starts, total = plan(recipe, voice_len + delay if voice else 0, fmt["fps"], grid)
+    scenes = [kits.expand(s) for s in scenes]
+    _read_footage(recipe, scenes, trans, w, h, log)
+    for k in range(1, len(scenes)):           # edge transitions are drawn into both neighbouring clips
+        if trans[k].get("edge"):
+            scenes[k - 1]["_fx_out"] = trans[k]["edge"]
+            scenes[k]["_fx_in"] = trans[k]["edge"]
     if voice and voice_len + delay > total + 0.05:
         log(f"warning: voiceover ({voice_len:.1f}s) runs past the edit ({total:.1f}s) and will be cut")
 

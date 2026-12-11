@@ -122,6 +122,24 @@ on a zoom/freeze to silence its automatic sound.
 Comedy timing: setup 1-2 s, then a beat (freeze, silence or zoom), then the payoff, out
 within a second. Cut so the payoff is the last thing; don't explain the joke on screen.
 
+## Transitions, elements, meme kits (full list: docs/effects.md in the contentkit repo)
+
+- **Edit style, once per recipe:** `transition: energetic` (also `punchy`, `playful`, `glitchy`, `smooth`,
+  `cinematic`, `clean`). contentkit picks a transition per cut: no repeats, the strongest hit after the hook,
+  calmer into the last shot, and whips that follow the camera's motion. Timing never changes.
+- **One cut:** `transition: whip` (direction read from the footage), `whip-left/right/up/down`, `zoom-punch`,
+  `flash`, `glitch`, `shake`, `blur`, `light-leak`, `film-burn`, `dip`. Each brings its own sound.
+- **Scene effects:** `fx: [deep-fry, {name: shake, at: 1.2, until: 1.6}, {name: flash, at: 2}]`
+  (bw, sepia, warm, cool, deep-fry, vhs, glitch, rgb-split, blur, vignette, bars, flash, shake).
+- **Elements:** `elements: [{type: price, text: "Rs 1,999", was: "Rs 2,499", at: 0.3, pos: auto}]`:
+  sticker, emoji, price, check, cross, stars, pin, follow, subscribe, like, speech, arrow, countdown,
+  sparkles, confetti, rec. `pos: auto` puts it in the emptiest spot, off faces and captions.
+- **Meme kits:** `kit: fail` or `kit: {name: pov, text: "..."}`: dramatic-zoom, reaction, to-be-continued,
+  fail, win, deep-fry, glitch-hit, slowmo, plot-twist, pov, nobody-me, time-skip. A `zoom_to` without
+  `focus` aims at the biggest face.
+- Sounds are thinned automatically (one per moment, at most 3 a second; `sfx_tidy: false` turns that off).
+  Business content: one edit style, at most two accents per reel, no meme kits unless the user asks.
+
 ## Footage fixes and meme placement (video scenes)
 
 | Need | Recipe |
@@ -187,7 +205,7 @@ A carousel is a recipe with `slides:` (each slide picks a `layout`). Always look
 | Captions on any video | `contentkit captions video.mp4 --style pop --srt` |
 | Check platform UI overlap | `contentkit safezone frame.jpg` |
 | Preview colour looks | `contentkit looks --preview photo.jpg` |
-| Sound effects | `contentkit sfx list` (whoosh, pop, boom, sparkle, riser ...) |
+| Sound effects | `contentkit sfx list` / `sfx roles`; real CC0 recordings: `contentkit sfx get kenney-impact`, then `sfx import` |
 
 ## Clip a long video, VOD or live stream ("make clips", "clipping", "shorts from this stream")
 
@@ -241,5 +259,5 @@ Don't switch that on, and don't send comments for the user without asking each t
 - Real photos and clips over flat colour cards; at most one card at the end.
 - One accent colour, used for one emphasised word (`*word*`) and kickers.
 - Short titles: under 6 words. Put names and numbers in the user's own words.
-- Don't stack effects: either pulse or fancy transitions, not both everywhere.
+- Don't stack effects: either pulse or an energetic edit style, not both; one element on screen at a time.
 - Never leave `<placeholders>` in a render. Never invent facts (prices, ratings, dates).
