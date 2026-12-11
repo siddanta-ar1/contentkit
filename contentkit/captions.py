@@ -156,6 +156,10 @@ STYLES = {
     "boxed": {"font": "Inter:semibold", "size": 0.058, "upper": False, "words": 4, "box": True,
               "dim": 0, "pop": False},
     # Editorial serif, spoken word in italic accent: lifestyle, food, fashion.
+    # Condensed heavy slanted caps, 3 words, spoken word in the accent, thick outline: the CapCut/clip-page look,
+    # sits on the bottom edge of a zoomed picture.
+    "punch": {"font": "Anton:italic", "size": 0.1, "upper": True, "words": 3, "outline": 1 / 9,
+              "shadow": 1 / 14, "dim": 0, "pop": False},
     "serif": {"font": "Instrument Serif", "size": 0.088, "upper": False, "words": 4, "outline": 0,
               "shadow": 1 / 18, "dim": 0x50, "pop": False, "italic_active": True},
 }

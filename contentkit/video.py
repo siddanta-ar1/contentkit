@@ -683,7 +683,8 @@ def render_format(recipe, fmt_name, out, work, brand, voice_pack, log=print, gri
     if show_caps:
         write_ass(words, work / "captions.ass", w, h, font=cap.get("font"), color=cap.get("color", "#ffffff"),
                   accent=cap.get("accent", brand.accent), words_per_line=cap.get("words"),
-                  position=cap_pos, uppercase=cap.get("uppercase"), style=style, box_color=brand.ink)
+                  position=cap_pos, uppercase=cap.get("uppercase"), style=style, box_color=brand.ink,
+                  size=round(w * float(cap["size"])) if cap.get("size") else None)   # size: fraction of width
         vf.append(f"ass=captions.ass:fontsdir='{FONT_DIR}'")
     grain = recipe.get("grain", brand.grain)
     if grain:

@@ -112,7 +112,9 @@ def _secs(num, unit):
 
 def length_rules(text):
     """(min_s, max_s) from phrases like '15-60 seconds', 'under 60s', 'at least 10 sec', 'max 1 min'."""
-    low = text.lower()
+    # only lines about the clip's own length: "hook them in 1-2 seconds" is not a length rule
+    low = "\n".join(l for l in text.lower().splitlines()
+                    if re.search(r"clip|video|short|reel|length|long|duration", l) and not re.search(r"hook|first|within", l))
     unit = r"(s|sec|secs|seconds?|m|mins?|minutes?)\b"
     lo = hi = None
     m = re.search(rf"(\d+(?:\.\d+)?)\s*(?:{unit})?\s*(?:-|–|to)\s*(\d+(?:\.\d+)?)\s*{unit}", low)
@@ -126,6 +128,20 @@ def length_rules(text):
     if m:
         lo = _secs(m.group(1), m.group(2))
     return lo, hi
+
+
+TS = r"\d{1,2}:\d{2}(?::\d{2})?"
+
+
+def avoid_ranges(text):
+    """'Do NOT use 13:58 – 15:09', 'don't use 29:50 to the end' -> ["13:58-15:09", "29:50-end"]."""
+    out = []
+    for line in (text or "").splitlines():
+        if not re.search(r"(do not|don'?t|never|not) (use|clip|include)|\bskip\b|\bad\b|ending|credits|spoiler", line, re.I):
+            continue
+        for m in re.finditer(rf"({TS})\s*(?:-|–|—|to)\s*(?:the\s+)?({TS}|end\b)", line, re.I):
+            out.append(f"{m.group(1)}-{m.group(2).lower()}")
+    return list(dict.fromkeys(out))
 
 
 def video_links(text):
@@ -155,11 +171,13 @@ def analyse(b):
     lo, hi = length_rules(whole)
     handles = list(dict.fromkeys(re.findall(r"(?<![\w.])@[A-Za-z0-9_.]{2,30}", whole)))
     tags = list(dict.fromkeys(t for t in re.findall(r"(?<![\w&])#[A-Za-z0-9_]{2,40}", whole) if t.lower() != "#ad"))
-    plats = [p for p, rx in PLATFORMS.items() if re.search(rx, low)]
-    found = re.findall(BANNED_RX, low)
+    only = [l for l in low.splitlines() if re.search(r"\bonly\b", l) and re.search(r"post|platform|shorts|tiktok|reels", l)]
+    plats = [p for p, rx in PLATFORMS.items() if re.search(rx, "\n".join(only) if only else low)]
+    found = [(q, w) for q, w in re.findall(BANNED_RX, low) if not re.match(r"\s*\d", w)]  # "don't use 13:58-..." is a range
     banned = [w.strip() for q, w in found if q]       # a quoted phrase can be matched in the transcript
-    avoid = [w.strip() for q, w in found if not q]    # "competitor brands": a judgement call, so by hand
+    judge = [w.strip() for q, w in found if not q]    # "competitor brands": a judgement call, so by hand
     links = video_links(text)
+    avoid = avoid_ranges(text)
     rules = []  # (rule, how): how = edit (enforced by the render) | check (auto-checked) | manual
 
     def add(rule, how):
@@ -167,6 +185,8 @@ def analyse(b):
 
     if lo or hi:
         add(f"length {lo or 0:g}-{hi or '?'} s", "edit")
+    for r in avoid:
+        add(f"never use {r} of the source", "edit")
     for h in handles[:1]:
         add(f"credit {h} on screen and in the caption", "edit")
     if tags:
@@ -175,7 +195,7 @@ def analyse(b):
     add("burned-in captions", "edit" if not re.search(r"no (captions|subtitles)", low) else "manual")
     for w in banned:
         add(f"don't say/show \"{w}\"", "check")
-    for w in avoid:
+    for w in judge:
         add(f"don't mention {w}", "manual")
     if plats:
         add(f"post on: {', '.join(plats)}", "manual")
@@ -190,7 +210,7 @@ def analyse(b):
         "budget": b.get("budget_amount"), "per_user_limit": b.get("accepted_submissions_per_user_limit"),
         "deliverables": b.get("accepted_deliverable_types") or [], "countries": b.get("allowed_country_codes") or [],
         "min_seconds": lo, "max_seconds": hi, "credit": handles[0] if handles else None, "handles": handles,
-        "hashtags": tags, "platforms": plats, "banned_words": banned, "links": links, "rules": rules,
+        "hashtags": tags, "platforms": plats, "banned_words": banned, "links": links, "rules": rules, "avoid": avoid,
         "description": text,
     }
 
@@ -209,6 +229,7 @@ def brief_for(a):
         "platforms": [p for p in a["platforms"] if p in ("youtube", "tiktok", "instagram", "facebook")]
         or ["youtube", "tiktok", "instagram"],
         "min_score": 45,
+        "avoid": a.get("avoid") or [],
     }
 
 
@@ -234,21 +255,25 @@ def _slug(s):
     return re.sub(r"[^a-z0-9]+", "-", (s or "").lower()).strip("-")[:50] or "campaign"
 
 
-def prepare(bounty, out_root=OUT_ROOT):
+def prepare(bounty, out_root=OUT_ROOT, brief_path=None):
     import yaml
     a = analyse(bounty)
     d = Path(out_root) / f"{_slug(a['title'])}-{str(a['id'] or 'x')[-6:]}"
     d.mkdir(parents=True, exist_ok=True)
     (d / "bounty.json").write_text(json.dumps(bounty, indent=1, ensure_ascii=False))
     (d / "RULES.md").write_text(rules_md(a))
-    (d / "brief.yaml").write_text(f"# {a['title']}  (Whop bounty {a['id']})\n"
-                                  + yaml.safe_dump(brief_for(a), sort_keys=False, allow_unicode=True, width=110))
+    if brief_path:  # a hand-tuned brief wins over the one read from the text
+        if Path(brief_path).resolve() != (d / "brief.yaml").resolve():
+            shutil.copyfile(brief_path, d / "brief.yaml")
+    else:
+        (d / "brief.yaml").write_text(f"# {a['title']}  (Whop bounty {a['id']})\n"
+                                      + yaml.safe_dump(brief_for(a), sort_keys=False, allow_unicode=True, width=110))
     return d.resolve(), a
 
 
-def make(bounty, videos=None, n=3, out_root=OUT_ROOT, use_unclear=True, drive=True, **clip_opts):
+def make(bounty, videos=None, n=3, out_root=OUT_ROOT, use_unclear=True, drive=True, brief_path=None, **clip_opts):
     from . import clip
-    d, a = prepare(bounty, out_root)
+    d, a = prepare(bounty, out_root, brief_path)
     log(f"{a['title']}: {len(a['rules'])} rules -> {d}/RULES.md")
     if a["status"] and a["status"] not in ("open", "scheduled"):
         log(f"bounty is {a['status']}: clips will be made, but it may not accept submissions")
@@ -285,7 +310,8 @@ def to_drive(d):
     """Copy what the poster needs (upload/, UPLOAD.md, RULES.md) to the shared Drive folder. bounty.json,
     held_back/ and work/ stay local. Local files are kept: delete content/whop/<slug>/ yourself once it's in Drive."""
     from . import drive
-    dest = f"{config.get('whop_drive_root') or DRIVE_ROOT}/{d.name}"
+    b = json.loads((d / "bounty.json").read_text()) if (d / "bounty.json").exists() else {}
+    dest = f"{config.get('whop_drive_root') or DRIVE_ROOT}/{b.get('drive_folder') or d.name}"  # e.g. a folder a teammate made
     for name in ("UPLOAD.md", "RULES.md"):
         drive._rc("copyto", str(d / name), f"{dest}/{name}", "--tpslimit", "2")
     drive._rc("copy", str(d / "upload"), f"{dest}/upload", "--tpslimit", "2", "--exclude", "*.ass", "--exclude", "clip.json")

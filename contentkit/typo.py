@@ -13,7 +13,7 @@ from functools import lru_cache
 
 from PIL import ImageFont
 
-from .fonts import font_file
+from .fonts import devanagari_for, font_file
 
 
 @lru_cache(maxsize=512)
@@ -82,8 +82,30 @@ def cap_height(spec, size):
     return -box[1]
 
 
-def _font(style, em):
-    return load(style.em_font if em and style.em_font else style.font, style.size)
+def has_devanagari(text):
+    return any(0x0900 <= ord(c) <= 0x097F or 0xA8E0 <= ord(c) <= 0xA8FF for c in str(text))
+
+
+def _font(style, em, text=""):
+    spec = style.em_font if em and style.em_font else style.font
+    if text and has_devanagari(text):   # brand faces are usually Latin-only: Nepali words get a matching Devanagari face
+        spec = devanagari_for(spec)
+    return load(spec, style.size)
+
+
+_DEVA_RUN = re.compile(r"([\u0900-\u097F\uA8E0-\uA8FF\u200c\u200d]+)")
+
+
+def _runs(style, em, text):
+    """(segment, font) pieces of one word: Devanagari in the Devanagari face, the rest (?, !, digits, Latin)
+    in the brand face, so 'गर्ने?' doesn't draw its question mark as a missing-glyph box."""
+    if not has_devanagari(text):
+        return [(text, _font(style, em))]
+    return [(seg, _font(style, em, seg)) for seg in _DEVA_RUN.split(text) if seg]
+
+
+def _word_width(style, em, text, track):
+    return sum(text_width(seg, f, track) for seg, f in _runs(style, em, text))
 
 
 def _track(style):
@@ -124,7 +146,7 @@ def _line_width(words, style):
         return 0
     track = _track(style)
     space = load(style.font, style.size).getlength(" ") + track
-    return sum(text_width(w.text, _font(style, w.em), track) for w in words) + space * (len(words) - 1)
+    return sum(_word_width(style, w.em, w.text, track) for w in words) + space * (len(words) - 1)
 
 
 def _break(words, style, width):
@@ -205,10 +227,11 @@ def draw(draw_ctx, block, x, top, width=None, align="left", color=None):
     for line, lw in zip(block.lines, block.widths):
         lx = {"left": x, "center": x + (width - lw) / 2, "right": x + width - lw}[align]
         if align == "left" and st.hang and line and line[0].text[:1] in "\u201c\u2018\"'":
-            lx -= _font(st, line[0].em).getlength(line[0].text[0])
+            lx -= _font(st, line[0].em, line[0].text).getlength(line[0].text[0])
         for k, w in enumerate(line):
             fill = (st.em_color if w.em and st.em_color else None) or color or st.color
-            lx += _draw_run(draw_ctx, lx, baseline, w.text, _font(st, w.em), track, fill)
+            for seg, f in _runs(st, w.em, w.text):
+                lx += _draw_run(draw_ctx, lx, baseline, seg, f, track, fill)
             if k < len(line) - 1:
                 lx += space
         baseline += block.lead

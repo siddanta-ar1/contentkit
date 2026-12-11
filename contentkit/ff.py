@@ -1,8 +1,19 @@
 """Thin ffmpeg/ffprobe helpers."""
 import json
+import os
 import re
 import shutil
 import subprocess
+from pathlib import Path
+
+# Homebrew's plain `ffmpeg` has no drawtext / subtitles / rubberband; the keg-only `ffmpeg-full`
+# does, but only shells that load it into PATH see it. Prefer it for contentkit wherever it exists.
+for _full in ("/opt/homebrew/opt/ffmpeg-full/bin", "/usr/local/opt/ffmpeg-full/bin"):
+    if Path(_full, "ffmpeg").exists():
+        _path = os.environ.get("PATH", "").split(os.pathsep)
+        if _path[0] != _full:
+            os.environ["PATH"] = os.pathsep.join([_full] + [p for p in _path if p != _full])
+        break
 
 
 def require(binary):

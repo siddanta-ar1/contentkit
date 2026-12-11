@@ -50,6 +50,19 @@ DEFAULT_BRIEF = {
     "banned_words": [],             # clips whose transcript/title contain these are rejected
     "platforms": ["youtube", "tiktok", "instagram", "facebook"],
     "min_score": 0,
+    "avoid": [],                    # source ranges never to use, e.g. ["13:58-15:09", "29:50-end"] (ads, endings)
+    "caption_cta": None,            # line put under every caption verbatim, e.g. "Full movie on YouTube: <title>"
+    "notes": None,                  # campaign context for Claude's picks (no spoilers, what scenes work, ...)
+    "layout": None,                 # default layout for this brief: auto track stack fit zoom center
+    "zoom": 1.7,                    # zoom layout: picture at 170% of full-width, over the same video blurred
+    "caption_style": None,          # pop clean boxed serif punch (default pop)
+    "hook_style": None,             # plate (one white plate, top) | lines (white box per line, on the picture's top edge)
+    "disclosure_on_screen": True,   # the small on-screen "Ad" (caption #ad is always kept when disclosure is on)
+    "watermark": None,              # full-frame 1080x1920 PNG a campaign requires on screen, laid over as placed
+    "hook_words": None,             # hook length asked of Claude, e.g. "8-14" for sentence hooks (default "3-8")
+    "hook_size": None,              # hook font size as a fraction of the frame width (lines: 0.08, plate: 0.062)
+    "crop": None,                   # use only this part of the source, [x0, y0, x1, y1] as 0-1 fractions: re-editing a
+                                    # finished vertical edit keeps its picture band and drops its old hook/subtitles
 }
 
 HYPE = {
@@ -75,12 +88,45 @@ def slug(text, n=48):
 
 # --- campaign brief ------------------------------------------------------------------
 
+def _secs(t):
+    if isinstance(t, (int, float)):
+        return float(t)
+    t = str(t).strip().lower()
+    if t in ("end", "the end", ""):
+        return math.inf
+    out = 0.0
+    for part in t.split(":"):
+        out = out * 60 + float(part)
+    return out
+
+
+def avoid_ranges(brief):
+    """brief["avoid"] -> [(start_s, end_s)]; items are "mm:ss-mm:ss", "h:mm:ss-end" or [start, end] seconds."""
+    out = []
+    for item in brief.get("avoid") or []:
+        a, b = (item.split("-", 1) if isinstance(item, str) else item)
+        out.append((_secs(a), _secs(b)))
+    return out
+
+
+def _clear(c, ranges, offset=0.0):
+    s, e = c["start"] + offset, c["end"] + offset
+    return all(e <= a or s >= b for a, b in ranges)
+
+
 def load_brief(path=None, **overrides):
     import yaml
     brief = dict(DEFAULT_BRIEF)
     if path:
         brief.update(yaml.safe_load(Path(path).read_text()) or {})
     brief.update({k: v for k, v in overrides.items() if v is not None})
+    if brief.get("watermark"):   # a campaign's required watermark PNG: next to the brief, else from the cwd
+        wm = Path(brief["watermark"]).expanduser()
+        if not wm.is_absolute() and path and (Path(path).parent / wm).exists():
+            wm = Path(path).parent / wm
+        if not wm.exists():
+            raise SystemExit(f"brief: watermark {brief['watermark']} not found")
+        brief["watermark"] = str(wm.resolve())
     if brief["max_seconds"] < brief["min_seconds"]:
         raise SystemExit("brief: max_seconds is below min_seconds")
     brief["target_seconds"] = min(max(brief.get("target_seconds") or 35, brief["min_seconds"]), brief["max_seconds"])
@@ -408,7 +454,7 @@ def window_text(transcript, s, e):
 PROMPT = """You pick viral short-form clips (YouTube Shorts, TikTok, Instagram Reels, Facebook Reels) from a livestream/video transcript. You are an expert clipper for {lang_name} creators.
 
 Source: "{title}" by {channel}.
-Transcript lines are "[start-end] text" in seconds. Machine signals (loudness peaks, chat spikes, most-replayed) for this part: {hints}
+{notes}Transcript lines are "[start-end] text" in seconds. Machine signals (loudness peaks, chat spikes, most-replayed) for this part: {hints}
 
 Choose up to {k} clips from THIS part. Rules:
 - Each clip is {lo}-{hi} seconds, starts at a line's start time and ends at a line's end time (copy the numbers exactly).
@@ -417,7 +463,7 @@ Choose up to {k} clips from THIS part. Rules:
 - Prefer: funny moments, rage/hype reactions, hot takes, surprising stories, clutch gameplay moments, useful one-liners, emotional moments, drama.
 - Skip: intros, "wait for chat", sponsor reads, ads, giveaways, dead air, technical issues, anything that needs the previous 5 minutes.
 - Score 0-100 = honest chance this clip performs on short-form. Return fewer clips rather than weak ones.
-- title: 3-8 word on-screen hook, punchy, no clickbait lies{script_rule}.
+- title: {hook_words} word on-screen hook, punchy, no clickbait lies{script_rule}. Wrap its one key word in *asterisks* (shown in colour), e.g. "Five people. One is *not* human."
 - caption: one line of context + a genuine question to the viewer (no "tag a friend", no "comment YES"){script_rule}.
 - hashtags: 3-5 specific ones (topic, game, creator niche, language), no generic #viral #fyp spam.
 
@@ -489,10 +535,20 @@ def llm_backend(name):
 
 
 def _parse_json(text):
-    m = re.search(r"\{.*\}", text, re.S)
-    if not m:
+    """The first JSON object in a reply that carries "clips" (replies can add prose or a second object after it)."""
+    dec, first = json.JSONDecoder(), None
+    for m in re.finditer(r"\{", text):
+        try:
+            obj, _ = dec.raw_decode(text, m.start())
+        except ValueError:
+            continue
+        if isinstance(obj, dict):
+            if "clips" in obj:
+                return obj
+            first = first or obj
+    if first is None:
         raise ValueError("no JSON in reply")
-    return json.loads(m.group(0))
+    return first
 
 
 def llm_rank(transcript, sig, meta, brief, backend, model=None, workers=3, chunk_s=900, per_chunk=4,
@@ -533,7 +589,8 @@ def llm_rank(transcript, sig, meta, brief, backend, model=None, workers=3, chunk
         lines = "\n".join(f"[{s['start']:.1f}-{s['end']:.1f}] {s['text']}" for s in ch)
         prompt = PROMPT.format(lang_name=lang_name, title=meta.get("title"), channel=meta.get("uploader") or "the creator",
                                hints=hints(ch), k=per_chunk, lo=brief["min_seconds"], hi=brief["max_seconds"],
-                               script_rule=script_rule, lines=lines)
+                               script_rule=script_rule, lines=lines, hook_words=brief.get("hook_words") or "3-8",
+                               notes=f"Campaign brief (follow it): {brief['notes']}\n" if brief.get("notes") else "")
         fn = _claude_api if backend == "api" else _claude_cli
         for attempt in range(2):
             try:
@@ -608,7 +665,7 @@ def plan_layout(input_args, start, dur, src_w, src_h, layout="auto"):
     for k, f in enumerate(frames):
         fs = vision.faces(f)
         if fs is None:  # no face backend: centre crop
-            return {"mode": "fit" if layout == "auto" else layout}
+            return {"mode": "fit" if layout == "auto" else layout, "cx": 0.5}
         found.append((k / fps, fs[0] if fs else None))
     with_face = [(t, f) for t, f in found if f]
     share = len(with_face) / max(len(found), 1)
@@ -626,6 +683,8 @@ def plan_layout(input_args, start, dur, src_w, src_h, layout="auto"):
             else:
                 mode = "track"
     plan = {"mode": mode, "face_share": round(share, 2)}
+    if mode == "zoom":  # aim the zoomed crop at the faces (static per clip: no camera wobble)
+        plan["cx"] = float(np.median([f[0] + f[2] / 2 for _, f in with_face])) if with_face else 0.5
     if mode == "stack" and with_face:
         fx = float(np.median([f[0] for _, f in with_face])); fy = float(np.median([f[1] for _, f in with_face]))
         fw = float(np.median([f[2] for _, f in with_face])); fh = float(np.median([f[3] for _, f in with_face]))
@@ -675,6 +734,13 @@ def _track_expr(times, centers, crop_w, src_w):
     return f"if(lt(t,{keys[0][0]:.2f}),{keys[0][1]:.0f},{expr})"
 
 
+def zoom_box(src_w, src_h, zoom=1.7):
+    """Zoom layout geometry: (scaled width, picture height, picture top) in the 1080x1920 frame."""
+    fh = min(round(W * src_h / src_w * zoom / 2) * 2, H)
+    fw = max(round(W * zoom / 2) * 2, W)
+    return fw, fh, (H - fh) // 2
+
+
 def video_filter(plan, src_w, src_h, top_band=0.36):
     mode = plan["mode"]
     if mode == "fill":
@@ -707,6 +773,12 @@ def video_filter(plan, src_w, src_h, top_band=0.36):
             hide = f"delogo=x={bx0}:y={by0}:w={bx1 - bx0}:h={by1 - by0},"
         return (f"split=2[c][g];[c]crop={cw:.0f}:{ch:.0f}:{x0:.0f}:{y0:.0f},scale={W}:{cam_h}[top];"
                 f"[g]{hide}crop={gw}:{src_h}:{gx}:0,scale={W}:{game_h}[bot];[top][bot]vstack")
+    if mode == "zoom":
+        fw, fh, top = zoom_box(src_w, src_h, plan.get("zoom", 1.7))
+        x = min(max(round(plan.get("cx", 0.5) * fw - W / 2), 0), fw - W)
+        return (f"split=2[b][f];[b]scale={W}:{H}:force_original_aspect_ratio=increase,crop={W}:{H},"
+                f"boxblur=28:2,eq=saturation=1.1[bg];[f]scale={fw}:{fh},crop={W}:{fh}:{x}:0[fg];"
+                f"[bg][fg]overlay=0:{top}")
     # fit: whole frame, blurred zoomed copy behind it
     return (f"split=2[b][f];[b]scale={W}:{H}:force_original_aspect_ratio=increase,crop={W}:{H},"
             f"boxblur=24:2,eq=brightness=-0.10:saturation=1.15[bg];[f]scale={W}:-2[fg];"
@@ -722,8 +794,21 @@ def _ass_escape(text):
     return text.replace("\\", "\\\\").replace("{", "(").replace("}", ")").replace("\n", " ")
 
 
+HOOK_KEY = "&H1B20E0&"  # the hook's key word: red (#e0201b) on the white box
+
+
+def hook_markup(title):
+    """'Five people. One is *not* human.' -> ASS with the starred word in red."""
+    t = _ass_escape(title)
+    if t.count("*") < 2:
+        return t.replace("*", "")
+    t = re.sub(r"\*([^*]+)\*", lambda m: f"{{\\c{HOOK_KEY}}}{m.group(1)}{{\\c&H111111&}}", t, count=1)
+    return t.replace("*", "")
+
+
 def write_clip_ass(words, out, title=None, credit=None, disclosure=False, style="pop", caption_pos=0.70,
-                   devanagari=False, accent="#ffd400", title_seconds=None, dur=0.0, title_y=0.125):
+                   devanagari=False, accent="#ffd400", title_seconds=None, dur=0.0, title_y=0.125,
+                   hook_style="plate", hook_bottom=None, hook_top=None, hook_size=None):
     """Word captions (contentkit's caption engine) + hook title + credit + Ad label, one ASS file."""
     from .captions import write_ass
     font = "Noto Sans Devanagari:bold" if devanagari else None
@@ -737,10 +822,18 @@ def write_clip_ass(words, out, title=None, credit=None, disclosure=False, style=
                 "Spacing, Angle, BorderStyle, Outline, Shadow, Alignment, MarginL, MarginR, MarginV, Encoding\n\n"
                 "[Events]\nFormat: Layer, Start, End, Style, Name, MarginL, MarginR, MarginV, Effect, Text\n") % (W, H)
     tfont = "Noto Sans Devanagari" if devanagari and title and has_devanagari(title) else "Inter Display"
-    styles = [
+    if hook_style == "lines":
+        # a white box behind each line, bottom edge resting on the picture's top edge (grows upward)
+        # hook_top: hang the boxes down from that line instead (stack layout: on the cam/game seam)
+        align, margin = (8, hook_top) if hook_top else (2, H - (hook_bottom or round(H * 0.23)))
+        hook = (f"Style: Hook,{tfont},{round(W * (hook_size or 0.08))},&H00111111,&H00111111,&H00FFFFFF,&H00FFFFFF,900,0,0,0,100,100,0,0,3,"
+                f"{round(W * 0.018)},0,{align},{round(W * 0.06)},{round(W * 0.06)},{margin},1")
+    else:
         # hook title: black text on a white plate, top safe zone (platform UI covers the top ~220 px)
-        f"Style: Hook,{tfont},{round(W * 0.062)},&H00111111,&H00111111,&H00FFFFFF,&H00FFFFFF,900,0,0,0,100,100,0,0,3,"
-        f"{round(W * 0.022)},0,8,{round(W * 0.09)},{round(W * 0.09)},{round(H * title_y)},1",
+        hook = (f"Style: Hook,{tfont},{round(W * (hook_size or 0.062))},&H00111111,&H00111111,&H00FFFFFF,&H00FFFFFF,900,0,0,0,100,100,0,0,3,"
+                f"{round(W * 0.022)},0,8,{round(W * 0.09)},{round(W * 0.09)},{round(H * title_y)},1")
+    styles = [
+        hook,
         f"Style: Credit,Inter Display,{round(W * 0.034)},&H00FFFFFF,&H00FFFFFF,&H00000000,&H64000000,700,0,0,0,100,100,0,0,1,"
         f"{round(W * 0.004)},{round(W * 0.003)},8,40,40,{round(H * 0.215)},1",
         # "Ad" on the credit row, left: top-right sat under the hook plate and was hidden by it
@@ -753,7 +846,7 @@ def write_clip_ass(words, out, title=None, credit=None, disclosure=False, style=
     events = []
     if title:
         tend = _ts(title_seconds) if title_seconds else end
-        events.append(f"Dialogue: 2,{_ts(0)},{tend},Hook,,0,0,0,,{{\\fad(120,200)}}{_ass_escape(title)}")
+        events.append(f"Dialogue: 2,{_ts(0)},{tend},Hook,,0,0,0,,{{\\fad(120,200)}}{hook_markup(title)}")
     if credit:
         events.append(f"Dialogue: 1,{_ts(0)},{end},Credit,,0,0,0,,{_ass_escape(credit)}")
     if disclosure:
@@ -780,8 +873,8 @@ def clip_words(transcript, s, e, script):
     return words
 
 
-def render_clip(input_args, src_w, src_h, c, transcript, out_dir, brief, script="roman", style="pop",
-                layout="auto", title_seconds=None, accent="#ffd400", base=0.0):
+def render_clip(input_args, src_w, src_h, c, transcript, out_dir, brief, script="roman", style=None,
+                layout=None, title_seconds=None, accent="#ffd400", base=0.0):
     """One candidate -> out_dir/{clip.mp4, cover.jpg, captions.srt}. Returns render facts.
     base: timeline time at which input_args starts (live segments); 0 for a whole file."""
     from .captions import write_srt
@@ -791,29 +884,60 @@ def render_clip(input_args, src_w, src_h, c, transcript, out_dir, brief, script=
     e = c["end"] + 0.35
     dur = e - s
     seek = s - base
-    plan = plan_layout(input_args, seek, dur, src_w, src_h, layout)
+    if layout in (None, "auto") and brief.get("layout"):
+        layout = brief["layout"]
+    style = style or brief.get("caption_style") or "pop"
+    pre = ""
+    if brief.get("crop"):
+        x0, y0, x1, y1 = brief["crop"]
+        cw, ch = round((x1 - x0) * src_w / 2) * 2, round((y1 - y0) * src_h / 2) * 2
+        pre = f"crop={cw}:{ch}:{round(x0 * src_w)}:{round(y0 * src_h)},"
+        src_w, src_h = cw, ch
+    if pre and layout in ("zoom", "fit"):
+        plan = {"mode": layout, "cx": 0.5}   # face sampling reads the uncropped frame: aim at the centre
+    else:
+        plan = plan_layout(input_args, seek, dur, src_w, src_h, layout or "auto")
     words = clip_words(transcript, s, e, script) if brief["captions"] else []
     deva = script != "roman" and any(has_devanagari(w[2]) for w in words)
     title = c.get("title")
     if title and script == "roman":
         title = to_hinglish(title)
     ass = out_dir / "captions.ass"
+    caption_pos, hook_bottom, hook_top = (0.60 if plan["mode"] == "stack" else 0.70), None, None
+    hook_style = brief.get("hook_style") or ("lines" if plan["mode"] == "zoom" else "plate")
+    if plan["mode"] == "stack" and hook_style == "lines":
+        hook_top = round(H * 0.36 / 2) * 2 - round(H * 0.012)   # boxes hang from the cam/game seam
+    if plan["mode"] == "zoom":
+        plan["zoom"] = float(brief.get("zoom") or 1.7)
+        _, fh, top = zoom_box(src_w, src_h, plan["zoom"])
+        hook_bottom = top - round(H * 0.008)                  # hook boxes rest on the picture's top edge
+        caption_pos = (top + fh - round(H * 0.045)) / H      # captions on the picture's bottom edge
     write_clip_ass(words, ass, title=title, credit=brief["credit"] if brief["credit_on_screen"] else None,
-                   disclosure=brief["disclosure"], style=style, devanagari=deva, accent=accent,
-                   caption_pos=0.60 if plan["mode"] == "stack" else 0.70, title_seconds=title_seconds, dur=dur,
-                   title_y=0.325 if plan["mode"] == "stack" else 0.125)
+                   disclosure=brief["disclosure"] and brief.get("disclosure_on_screen", True), style=style,
+                   devanagari=deva, accent=accent, caption_pos=caption_pos, title_seconds=title_seconds, dur=dur,
+                   title_y=0.325 if plan["mode"] == "stack" else 0.125,
+                   hook_style=hook_style, hook_bottom=hook_bottom, hook_top=hook_top,
+                   hook_size=brief.get("hook_size"))
     if words:
         write_srt(words, out_dir / "captions.srt")
     vf = video_filter(plan, src_w, src_h)
-    vf = f"[0:v]{vf}[base];[base]fps={FPS},ass={ass.name}:fontsdir='{FONT_DIR}',setsar=1,format=yuv420p[v]"
+    wm_args, wm = [], ""
+    if brief.get("watermark"):
+        # the campaign's watermark is a full-frame PNG with the logo already placed: lay it over the picture,
+        # under the hook and captions
+        wm_args = ["-loop", "1", "-i", brief["watermark"]]
+        wm = (f"[{input_args.count('-i')}:v]scale={W}:{H},format=rgba[wm];"
+              f"[base0][wm]overlay=0:0:shortest=1[base];")
+    vf = (f"[0:v]{pre}{vf}[{'base0' if wm else 'base'}];{wm}"
+          f"[base]fps={FPS},ass={ass.name}:fontsdir='{FONT_DIR}',setsar=1,format=yuv420p[v]")
     target = out_dir / "clip.mp4"
-    ff.run(["-ss", f"{seek:.3f}", *input_args, "-t", f"{dur:.3f}", "-filter_complex", vf, "-map", "[v]", "-map", "0:a:0?",
+    ff.run(["-ss", f"{seek:.3f}", *input_args, *wm_args, "-t", f"{dur:.3f}", "-filter_complex", vf, "-map", "[v]", "-map", "0:a:0?",
             "-af", "loudnorm=I=-14:TP=-1.5:LRA=11,aresample=48000",
             "-c:v", "libx264", "-preset", "veryfast", "-crf", "20", "-profile:v", "high", "-c:a", "aac", "-b:a", "160k",
             "-movflags", "+faststart", target], cwd=out_dir)
     ff.run(["-ss", f"{min(1.2, dur / 2):.2f}", "-i", target, "-frames:v", "1", "-q:v", "3", out_dir / "cover.jpg"])
     return {"layout": plan["mode"], "face_share": plan.get("face_share"), "seconds": round(dur, 2),
-            "words": len(words), "title_shown": title}
+            "words": len(words), "title_shown": (title or "").replace("*", ""), "caption_style": style}
 
 
 # --- metadata + gate ---------------------------------------------------------------------------
@@ -834,10 +958,12 @@ def _tags(c, brief, meta, lang):
 
 
 def post_text(c, brief, meta, lang, script):
-    title = c.get("title") or (c.get("text") or "")[:60]
+    title = (c.get("title") or (c.get("text") or "")[:60]).replace("*", "")
     cap = c.get("caption") or title
     if script == "roman":
         title, cap = to_hinglish(title), to_hinglish(cap)
+    if brief.get("caption_cta"):
+        cap = f"{cap}\n{brief['caption_cta']}"
     tags = " ".join(_tags(c, brief, meta, lang))
     credit = brief["credit"] or (f"🎥 {meta['uploader']}" if meta.get("uploader") else "")
     ad = "#ad " if brief["disclosure"] else ""
@@ -870,7 +996,7 @@ def gate(c, facts, brief, text):
 
 def write_post_files(clip_dir, c, facts, meta, brief, lang, script, text):
     posts = post_text(c, brief, meta, lang, script)
-    lines = [f"# {c.get('title') or 'Clip'}   (score {c['score']}, {facts['seconds']:.0f}s, {facts['layout']})", ""]
+    lines = [f"# {(c.get('title') or 'Clip').replace('*', '')}   (score {c['score']}, {facts['seconds']:.0f}s, {facts['layout']})", ""]
     for plat, fields in posts.items():
         lines.append(f"== {plat.upper()} ==")
         for k, v in fields.items():
@@ -896,7 +1022,7 @@ def fmt_t(t):
 # --- the whole pipeline -------------------------------------------------------------------------
 
 def run(source, n=8, brief=None, out_root=OUT_ROOT, language="auto", script="auto", model="auto",
-        llm="auto", llm_model=None, workers=3, layout="auto", style="pop", browser=None, section=None,
+        llm="auto", llm_model=None, workers=3, layout=None, style=None, browser=None, section=None,
         chat=True, drive=True, plan_only=False, title_seconds=None, job=None):
     brief = brief or load_brief()
     t0 = time.time()
@@ -941,6 +1067,10 @@ def run(source, n=8, brief=None, out_root=OUT_ROOT, language="auto", script="aut
 
     sig = build_signals(duration, loudness(samples), transcript, msgs, meta.get("heatmap"), meta.get("offset", 0))
     del samples
+    avoid, off = avoid_ranges(brief), meta.get("offset", 0)
+    if avoid:  # the brief's no-go parts never reach ranking (times are in the full source's seconds)
+        transcript = {**transcript, "segments": [s for s in transcript["segments"] if _clear(s, avoid, off)]}
+        log(f"avoiding {', '.join(f'{fmt_t(a)}-{fmt_t(b) if b != math.inf else 'end'}' for a, b in avoid)}")
     cands = candidates(transcript, sig, brief)
     if not cands:
         raise SystemExit(f"no {brief['min_seconds']}-{brief['max_seconds']}s windows with speech found")
@@ -954,6 +1084,8 @@ def run(source, n=8, brief=None, out_root=OUT_ROOT, language="auto", script="aut
     else:
         log("no Claude backend: ranking on signals only (install the claude CLI or set ANTHROPIC_API_KEY)")
         pool = cands
+    if avoid:
+        pool = [c for c in pool if _clear(c, avoid, off)]
     chosen = pick(pool, n, brief.get("min_score") or 0)
     (job_dir / "candidates.json").write_text(json.dumps(
         sorted(pool, key=lambda c: -c["score"])[:200], indent=1, ensure_ascii=False))

@@ -158,9 +158,10 @@ def draw(e, w, h, brand):
         from .sources import icons
         name = e.get("icon", "mdi:star")
         if e.get("text"):
-            f = _font(brand, 4.4 * u, w, h)
+            k = float(e.get("scale", 1))   # 1.5-2 for a pill that must read on a phone in a fast montage
+            f = _font(brand, 4.4 * u * k, w, h)
             ic = icons.png(name, 256, e.get("icon_color", accent))
-            return _pill(e["text"], f, _rgba(ink), _rgba(e.get("bg", paper), 240), 2 * u, icon_img=ic)
+            return _pill(e["text"], f, _rgba(ink), _rgba(e.get("bg", paper), 240), 2 * u * k, icon_img=ic)
         s_ = round(w * size)
         if e.get("badge", True):   # white icon on an accent disc
             out = Image.new("RGBA", (s_, s_), (0, 0, 0, 0))

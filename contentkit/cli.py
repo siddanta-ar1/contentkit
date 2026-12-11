@@ -1,12 +1,12 @@
 """contentkit command line. `contentkit <command> -h` for options.
 
 Design      poster, post, print, looks, layouts, brand, safezone
-Plan        shotlist, hooks, reference, places
+Plan        shotlist, hooks, reference, reverse, places
 Video       video, template, cut, textcut, captions, proof, analyze
 Audio       beats, clean, master, tts, sfx
 Clipping    clip, drive
-Assets      fetch, formats, sources, find, icon, meme, font, palette
-Setup       skill, private, config
+Assets      fetch, canva, formats, sources, find, icon, meme, font, palette
+Setup       skill, private, config, rea
 """
 import argparse
 import json
@@ -153,6 +153,16 @@ def cmd_clean(a):
 
 def cmd_master(a):
     from .audio import master
+    from . import ff
+    if any(s["codec_type"] == "video" and not s.get("disposition", {}).get("attached_pic")
+           for s in ff.probe(a.input)["streams"]):
+        # a video: normalise the audio, copy the picture untouched (writing .wav here dropped the video)
+        out = a.output or str(Path(a.input).with_name(Path(a.input).stem + "_master.mp4"))
+        ff.run(["-i", a.input, "-map", "0:v:0", "-map", "0:a:0", "-c:v", "copy",
+                "-af", f"loudnorm=I={a.lufs}:TP={a.tp}:LRA=11", "-c:a", "aac", "-b:a", "192k", "-ar", "48000",
+                "-movflags", "+faststart", out])
+        print(out)
+        return
     out = a.output or str(Path(a.input).with_name(Path(a.input).stem + "_master.wav"))
     print(json.dumps(master(a.input, out, {"I": a.lufs, "TP": a.tp, "LRA": 11}), indent=2))
     print(out)
@@ -338,7 +348,7 @@ def cmd_whop(a):
         return
     whop.make(bounty, videos=a.video, n=a.n, out_root=a.out, use_unclear=not a.source_only, section=a.section,
               model=a.model, llm=a.llm, layout=a.layout, style=a.style, browser=a.browser,
-              drive=not a.no_drive)
+              drive=not a.no_drive, brief_path=a.brief)
 
 
 def cmd_analyze(a):
@@ -527,6 +537,41 @@ def cmd_drive(a):
                 (held if rec.get("problems") else made).append((d, rec))
         meta = {**(made or held)[0][1]["source"]} if (made or held) else {}
         drive.publish(job, meta, made, held)
+
+
+def cmd_canva(a):
+    from . import canva
+    if a.login:
+        return canva.login()
+    if not a.urls:
+        raise SystemExit("give a file of Canva links, or --login")
+    failed = canva.run(a.urls, a.output, a.format, a.templates, a.headless, a.timeout, sync=a.sync)
+    if failed:
+        raise SystemExit(1)
+
+
+def cmd_reverse(a):
+    from . import rea
+    try:
+        rea.reverse(a.target, a.output, a.observe_ms, a.headless, a.transcribe)
+    except rea.ReaError as e:
+        raise SystemExit(f"reverse failed: {e}")
+
+
+def cmd_rea(a):
+    import json as _json
+    from . import rea
+    try:
+        if a.action == "setup":
+            rea.setup(force=a.force)
+        elif a.action == "doctor":
+            raise SystemExit(rea.doctor())
+        elif a.action == "mcp-config":
+            print(_json.dumps({"mcpServers": {"rea": rea.mcp_config()}}, indent=2))
+        else:
+            raise SystemExit(rea.passthrough(a.args))
+    except rea.ReaError as e:
+        raise SystemExit(f"rea: {e}")
 
 
 def cmd_sources(a):
@@ -747,9 +792,10 @@ def main(argv=None):
                    help="who ranks moments: claude CLI, Anthropic API, or signals only")
     s.add_argument("--llm-model", help="model for the ranking calls (e.g. sonnet, opus, claude-opus-5-5)")
     s.add_argument("--workers", type=int, default=3, help="parallel Claude ranking calls (default 3)")
-    s.add_argument("--layout", default="auto", choices=["auto", "track", "stack", "fit", "center"],
+    s.add_argument("--layout", default=None, choices=["auto", "track", "stack", "fit", "zoom", "center"],
                    help="9:16 framing: auto picks per clip from the faces")
-    s.add_argument("--style", default="pop", choices=["pop", "clean", "boxed", "serif"], help="caption look")
+    s.add_argument("--style", default=None, choices=["pop", "clean", "boxed", "serif", "punch"],
+                   help="caption look (default: the brief's caption_style, else pop)")
     s.add_argument("--title-seconds", type=float, help="show the hook title only for the first N seconds (default: whole clip)")
     s.add_argument("--section", help="only this part of a long VOD, seconds, e.g. 3600-5400")
     s.add_argument("--browser", help="use this browser's login for members-only / age-gated videos")
@@ -831,10 +877,13 @@ def main(argv=None):
     s.add_argument("--section", help="only this part of a long source, seconds, e.g. 600-1800")
     s.add_argument("--model", default="auto", help="whisper model (see contentkit clip)")
     s.add_argument("--llm", default="auto", choices=["auto", "claude", "api", "none"])
-    s.add_argument("--layout", default="auto", choices=["auto", "track", "stack", "fit", "center"])
-    s.add_argument("--style", default="pop", choices=["pop", "clean", "boxed", "serif"])
+    s.add_argument("--layout", default=None, choices=["auto", "track", "stack", "fit", "zoom", "center"],
+                   help="default: the brief's layout, else auto")
+    s.add_argument("--style", default=None, choices=["pop", "clean", "boxed", "serif", "punch"],
+                   help="caption look (default: the brief's caption_style, else pop)")
     s.add_argument("--browser", help="browser login for members-only source videos")
     s.add_argument("--no-drive", action="store_true", help="make: don't copy upload/ to the shared Drive folder")
+    s.add_argument("--brief", help="make: hand-tuned clip brief YAML instead of the one read from the bounty text")
     s.add_argument("--all", action="store_true", help="list: include closed/scheduled bounties")
     s.add_argument("--any-goal", action="store_true", help="list: not only clipping bounties")
     s.add_argument("--json", action="store_true", help="list: raw JSON")
@@ -938,6 +987,31 @@ def main(argv=None):
     s.add_argument("--resume", metavar="ANIM_ID", help="pick up a job already submitted")
     s.add_argument("--estimate", action="store_true", help="print the cost and exit")
     s.add_argument("-o", "--output")
+
+    s = cmd("canva", cmd_canva, "bulk-download Canva designs from a file of links (one per line)")
+    s.add_argument("urls", nargs="?", help="text file of Canva links")
+    s.add_argument("--login", action="store_true", help="open Chrome to log in to Canva once")
+    s.add_argument("-o", "--output", default="out/canva", help="download folder (default out/canva)")
+    s.add_argument("--format", default="auto", choices=["auto", "png", "jpg", "pdf", "mp4", "gif"],
+                   help="auto: MP4 when Canva suggests video, else PNG")
+    s.add_argument("--templates", action="store_true",
+                   help="for template links, add a copy to your account and download it")
+    s.add_argument("--headless", action="store_true", help="no window (Canva may block this)")
+    s.add_argument("--timeout", type=int, default=600, help="seconds to wait for one export (default 600)")
+    s.add_argument("--sync", metavar="HOST:DIR", help="also copy downloads there after each design (rsync over ssh)")
+
+    s = cmd("reverse", cmd_reverse,
+            "reverse-engineer a video, web page, app, capture or file (REA + contentkit analysers)")
+    s.add_argument("target", help="video/web link, .har/.saz, Playwright trace.zip, app folder/.asar, or any file")
+    s.add_argument("-o", "--output", help="folder (default research/reverse/<name>)")
+    s.add_argument("--observe-ms", type=int, default=4000, help="how long REA watches a web page (default 4000)")
+    s.add_argument("--headless", action="store_true", help="web pages: no browser window")
+    s.add_argument("--transcribe", action="store_true", help="videos: also transcribe speech")
+
+    s = cmd("rea", cmd_rea, "REA (Reverse Engineer Anything): setup, doctor, mcp-config, or `rea run -- <rea args>`")
+    s.add_argument("action", choices=["setup", "doctor", "mcp-config", "run"])
+    s.add_argument("args", nargs="*", help="for run: the rea command and its flags (put -- before flags)")
+    s.add_argument("--force", action="store_true", help="setup: reinstall Node and REA")
 
     cmd("formats", lambda a: [print(f"{k:<10} {v['w']}x{v['h']}") for k, v in FORMATS.items()],
         "list output sizes")

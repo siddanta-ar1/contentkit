@@ -536,6 +536,20 @@ contentkit drive status | drive posted "<clip title>" | drive push content/clips
 | Frame | per clip, from faces: **track** (big face: crop follows it), **stack** (small fixed face = facecam on top, gameplay below), **fit** (no face: blurred fill) | OpenCV YuNet |
 | Finish | word-by-word captions (Hinglish romanized, or Devanagari), hook title, credit, Ad label, -14 LUFS, H.264 1080x1920 30 fps | contentkit captions + ffmpeg |
 | Gate | the campaign brief: length, captions present, banned phrases, minimum score | `--brief` YAML |
+
+Clip-page look (picture zoomed over its own blurred copy, boxed hook with one red word, slanted caps
+captions): `--layout zoom --style punch`, or in the brief:
+
+```yaml
+layout: zoom              # picture at `zoom` x full width (default 1.7), centred on faces, over the same video blurred
+zoom: 1.7
+hook_style: lines         # white box per line, resting on the picture's top edge; *word* in the title turns red
+caption_style: punch      # Anton slanted caps, 3 words, spoken word yellow, on the picture's bottom edge
+avoid: ["13:58-15:09", "29:50-end"]   # source ranges never used (ads, endings, spoilers)
+caption_cta: "Full movie on YouTube: <title>"   # line under every caption
+credit_on_screen: false   # credit only in the caption
+disclosure_on_screen: false   # keep "#ad" in the caption, drop the on-screen Ad
+```
 | Deliver | `.mp4 .jpg .srt .txt` per clip; `.txt` has the title/caption/hashtags for YouTube, TikTok, Instagram, Facebook | rclone -> Drive |
 
 Drive library (`contentkit config drive_root "gdrive:ContentKit Clips"` to change it):

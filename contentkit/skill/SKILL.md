@@ -80,6 +80,24 @@ text positions and music sync, filled with the user's media in order. Then:
   user's own or in-app audio (platforms demote reused audio and footage).
 To study many openings: `contentkit hooks collect URL URL ... --seconds 3`.
 
+## Reverse-engineer anything ("how did they make this", "make ours like this site/app")
+
+```bash
+contentkit reverse "<video or web link | .har | trace.zip | app folder/.asar | any file>"   # -> research/reverse/<name>/
+contentkit rea setup | doctor | mcp-config | run -- <rea command and flags>
+```
+One entry point. Video links and files go to `reference analyze` (the shot breakdown above). Web pages
+open in a private Chrome where REA (Reverse Engineer Anything, pinned `rea-agents`, private Node in
+~/.contentkit/tools) records DOM, scripts, chunks and endpoints with evidence, and contentkit records
+the design DNA: palette, fonts and type scale, CSS motion, GSAP/ScrollTrigger/anime.js timelines (eases,
+durations, staggers, pinned and scrubbed sections), libraries, media, a full-page `page.png` and a
+`scroll.mp4`. HAR/SAZ captures, Playwright traces, Electron/JS apps and other files go to REA directly.
+Read `REVERSE.md` first: it maps each finding to the contentkit feature that rebuilds it, and
+`brand.draft.yaml` is a ready `brand:` file. For deeper questions use the `rea` MCP tools on the saved
+evidence (the `reverse-engineer-anything` skill covers them). Rebuild with contentkit's own code and
+licensed or bundled fonts and assets. Don't copy proprietary code or assets, and don't get around
+protections or logins (REA's DISCLAIMER says the same).
+
 ## 2. Start from a template
 
 ```bash
