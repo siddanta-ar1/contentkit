@@ -1,12 +1,12 @@
 """contentkit command line. `contentkit <command> -h` for options.
 
 Design      poster, post, print, looks, layouts, brand, safezone
-Plan        shotlist, hooks, reference, places
+Plan        shotlist, hooks, reference, reverse, places
 Video       video, template, cut, textcut, captions, proof, analyze
 Audio       beats, clean, master, tts, sfx
 Clipping    clip, drive
-Assets      fetch, formats, sources, find, icon, meme, font, palette
-Setup       skill, private, config
+Assets      fetch, canva, formats, sources, find, icon, meme, font, palette
+Setup       skill, private, config, rea
 """
 import argparse
 import json
@@ -244,8 +244,24 @@ def cmd_brand(a):
 
 
 def cmd_tts(a):
-    from .voice import synthesize
-    path, engine = synthesize(a.text, a.output, a.engine, a.voice, a.speed)
+    from .voice import demo, enroll_voice, setup_nepali, synthesize
+    if a.enroll:
+        if not a.recording:
+            raise SystemExit("give the recordings: --enroll NAME --recording a.wav [--recording b.m4a] --gender male")
+        enroll_voice(a.enroll, a.recording, a.gender)
+        return
+    if a.setup:
+        setup_nepali()
+        if not (a.text or a.demo):
+            return
+    if a.demo:
+        demo(a.demo, a.takes or 2)
+        return
+    if not a.text:
+        raise SystemExit("give the text to say (or --setup)")
+    text = Path(a.text[1:]).read_text() if a.text.startswith("@") else a.text
+    pitch = a.pitch if a.pitch in ("very-low", "low", "mid", "high", "very-high") else float(a.pitch)
+    path, engine = synthesize(text, a.output, a.engine, a.voice, a.speed, a.style, pitch, a.takes)
     print(f"{path} ({engine}, {ff.duration(path):.1f}s)")
 
 
@@ -594,6 +610,63 @@ def cmd_palette(a):
 def cmd_font(a):
     from .sources import fonts
     print(fonts.get(a.family, a.weight, "italic" if a.italic else "normal", a.subset))
+def cmd_reverse(a):
+    from . import rea
+    try:
+        rea.reverse(a.target, a.output, a.observe_ms, a.headless, a.transcribe)
+    except rea.ReaError as e:
+        raise SystemExit(f"reverse failed: {e}")
+
+
+def cmd_rea(a):
+    import json as _json
+    from . import rea
+    try:
+        if a.action == "setup":
+            rea.setup(force=a.force)
+        elif a.action == "doctor":
+            raise SystemExit(rea.doctor())
+        elif a.action == "mcp-config":
+            print(_json.dumps({"mcpServers": {"rea": rea.mcp_config()}}, indent=2))
+        else:
+            raise SystemExit(rea.passthrough(a.args))
+    except rea.ReaError as e:
+        raise SystemExit(f"rea: {e}")
+
+
+def cmd_canva(a):
+    from . import canva
+    if a.login:
+        return canva.login()
+    if not a.urls:
+        raise SystemExit("give a file of Canva links, or --login")
+    failed = canva.run(a.urls, a.output, a.format, a.templates, a.headless, a.timeout, sync=a.sync)
+    if failed:
+        raise SystemExit(1)
+
+
+def cmd_reverse(a):
+    from . import rea
+    try:
+        rea.reverse(a.target, a.output, a.observe_ms, a.headless, a.transcribe)
+    except rea.ReaError as e:
+        raise SystemExit(f"reverse failed: {e}")
+
+
+def cmd_rea(a):
+    import json as _json
+    from . import rea
+    try:
+        if a.action == "setup":
+            rea.setup(force=a.force)
+        elif a.action == "doctor":
+            raise SystemExit(rea.doctor())
+        elif a.action == "mcp-config":
+            print(_json.dumps({"mcpServers": {"rea": rea.mcp_config()}}, indent=2))
+        else:
+            raise SystemExit(rea.passthrough(a.args))
+    except rea.ReaError as e:
+        raise SystemExit(f"rea: {e}")
 
 
 def cmd_remake(a):
@@ -713,12 +786,20 @@ def main(argv=None):
     s.add_argument("--license")
     s.add_argument("--force", action="store_true")
 
-    s = cmd("tts", cmd_tts, "text to speech")
-    s.add_argument("text")
+    s = cmd("tts", cmd_tts, "text to speech (Nepali + English neural voices: --voice maya / aarav)")
+    s.add_argument("text", nargs="?", help="text to say, or @file.txt")
     s.add_argument("-o", "--output", default="voice.wav")
-    s.add_argument("--engine", default="auto", choices=["auto", "piper", "espeak"])
-    s.add_argument("--voice")
+    s.add_argument("--engine", default="auto", choices=["auto", "nepali", "piper", "espeak"])
+    s.add_argument("--voice", help="maya (female) / aarav (male) for Nepali + English, or a piper .onnx")
+    s.add_argument("--style", default="neutral", help="neutral warm happy excited sad calm serious story urgent")
+    s.add_argument("--pitch", default="0", help="semitones (-7..7) or very-low / low / mid / high / very-high")
+    s.add_argument("--takes", type=int, help="candidates per sentence; the most accurately read wins (default 4)")
     s.add_argument("--speed", type=float, default=1.0)
+    s.add_argument("--setup", action="store_true", help="install the Nepali voices (one time, about 3.5 GB)")
+    s.add_argument("--demo", metavar="DIR", help="render an audition set of both voices, all styles and pitches")
+    s.add_argument("--enroll", metavar="NAME", help="make a voice from real recordings of one consenting speaker")
+    s.add_argument("--recording", action="append", help="with --enroll: a recording (repeat for more), 20-60 s in all")
+    s.add_argument("--gender", default="voice", help="with --enroll: female / male")
 
     s = cmd("captions", cmd_captions, "burn styled word-by-word captions onto a video (+ optional SRT)")
     s.add_argument("input")
@@ -938,6 +1019,31 @@ def main(argv=None):
     s.add_argument("--resume", metavar="ANIM_ID", help="pick up a job already submitted")
     s.add_argument("--estimate", action="store_true", help="print the cost and exit")
     s.add_argument("-o", "--output")
+
+    s = cmd("canva", cmd_canva, "bulk-download Canva designs from a file of links (one per line)")
+    s.add_argument("urls", nargs="?", help="text file of Canva links")
+    s.add_argument("--login", action="store_true", help="open Chrome to log in to Canva once")
+    s.add_argument("-o", "--output", default="out/canva", help="download folder (default out/canva)")
+    s.add_argument("--format", default="auto", choices=["auto", "png", "jpg", "pdf", "mp4", "gif"],
+                   help="auto: MP4 when Canva suggests video, else PNG")
+    s.add_argument("--templates", action="store_true",
+                   help="for template links, add a copy to your account and download it")
+    s.add_argument("--headless", action="store_true", help="no window (Canva may block this)")
+    s.add_argument("--timeout", type=int, default=600, help="seconds to wait for one export (default 600)")
+    s.add_argument("--sync", metavar="HOST:DIR", help="also copy downloads there after each design (rsync over ssh)")
+
+    s = cmd("reverse", cmd_reverse,
+            "reverse-engineer a video, web page, app, capture or file (REA + contentkit analysers)")
+    s.add_argument("target", help="video/web link, .har/.saz, Playwright trace.zip, app folder/.asar, or any file")
+    s.add_argument("-o", "--output", help="folder (default research/reverse/<name>)")
+    s.add_argument("--observe-ms", type=int, default=4000, help="how long REA watches a web page (default 4000)")
+    s.add_argument("--headless", action="store_true", help="web pages: no browser window")
+    s.add_argument("--transcribe", action="store_true", help="videos: also transcribe speech")
+
+    s = cmd("rea", cmd_rea, "REA (Reverse Engineer Anything): setup, doctor, mcp-config, or `rea run -- <rea args>`")
+    s.add_argument("action", choices=["setup", "doctor", "mcp-config", "run"])
+    s.add_argument("args", nargs="*", help="for run: the rea command and its flags (put -- before flags)")
+    s.add_argument("--force", action="store_true", help="setup: reinstall Node and REA")
 
     cmd("formats", lambda a: [print(f"{k:<10} {v['w']}x{v['h']}") for k, v in FORMATS.items()],
         "list output sizes")

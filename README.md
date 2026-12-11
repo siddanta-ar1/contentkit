@@ -215,11 +215,14 @@ thumbnail:                          # any poster layout; `true` = editorial from
   title: Spring *menu*
 
 voiceover:
-  text: "Script to speak."          # Piper/espeak-ng, or:
+  text: "Script to speak."          # Nepali, English or mixed; or:
   file: takes/vo.wav                # your recording
-  clean: normal                     # normal | light | false   (default: normal for files, light for TTS)
-  engine: auto                      # auto | piper | espeak
-  voice: path/to/voice.onnx
+  clean: normal                     # normal | light | false   (default: normal for files, light for TTS, false for nepali)
+  engine: auto                      # auto | nepali | piper | espeak  (auto: nepali for Devanagari or voice maya/aarav)
+  voice: maya                       # nepali: maya (female) | aarav (male); piper: path/to/voice.onnx
+  style: warm                       # nepali: neutral warm happy excited sad calm serious story urgent
+  pitch: 0                          # nepali: semitones -7..7, or very-low | low | mid | high | very-high
+  takes: 4                          # nepali: candidates per sentence; the most accurately read one wins
   speed: 1.0
   delay: 0.3
   volume: 1.0
@@ -641,6 +644,9 @@ contentkit textcut talk.mp4                                # transcript -> talk.
 contentkit textcut talk.mp4 --apply --fillers --srt        # cut the video to what's left, drop um/uh, write the SRT
 contentkit master mix.wav [--lufs -14] [--tp -1]           # two-pass loudness master
 contentkit tts "Text" -o vo.wav
+contentkit tts --setup                                     # Nepali + English voices (Swar, one time, ~3.5 GB)
+contentkit tts "नमस्ते, आज नयाँ offer छ!" --voice aarav --style happy --pitch low -o vo.wav
+contentkit tts --demo out/voices                           # audition set: both voices x styles x pitches
 contentkit sfx init | list | play whoosh | add laugh.wav --source URL --license CC0
 ```
 
@@ -827,6 +833,7 @@ docs/                        README images
 | Pillow · PyYAML · numpy | MIT-CMU (HPND) · MIT · BSD-3 |
 | faster-whisper + Whisper weights | MIT |
 | piper-tts 1.8 | GPL-3.0; **each voice model has its own license**, check its MODEL_CARD before commercial use |
+| Swar (Naamche Labs) | weights CC BY-SA 4.0; separate env `~/.contentkit/tts-venv`; f5-tts (MIT), pyworld (MIT), Kriti ONNX (MIT) |
 | espeak-ng | GPL-3.0 |
 | yt-dlp | Unlicense |
 | social-post skill (`contentkit/skill/social-post`) | MIT, © Hao0321 contributors (LICENSE in that folder) |

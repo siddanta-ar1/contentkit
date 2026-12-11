@@ -578,6 +578,12 @@ def _alpha(fg, bg, a):
     return "#" + "".join(f"{round(x * a + y * (1 - a)):02x}" for x, y in zip(f, g))
 
 
+from . import layouts_business as _biz  # noqa: E402  (business-post layouts: promo, announce, card, checklist)
+
+LAYOUTS.update(_biz.LAYOUTS)
+REQUIRED.update(_biz.REQUIRED)
+
+
 def compose_page(spec, w, h, bleed=0, safe=0, brand=None, platform=None, insets=None):
     layout = spec.get("layout", "editorial")
     if layout not in LAYOUTS:

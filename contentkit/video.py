@@ -453,14 +453,16 @@ def prepare_voice(recipe, work, log=print):
     script = vo.get("text")
     if not (vo.get("file") or script):
         return None, 0.0, 0.0, None
+    engine = ""
     if vo.get("file"):
         raw = Path(vo["file"])
     else:
         raw, engine = synthesize(script, work / "voice_raw.wav", vo.get("engine", "auto"), vo.get("voice"),
-                                 vo.get("speed", 1.0))
+                                 vo.get("speed", 1.0), vo.get("style"), vo.get("pitch", 0), vo.get("takes"), log=log)
         log(f"voiceover: {engine}")
     voice = raw
-    clean = vo.get("clean", "normal" if vo.get("file") else "light")
+    # recordings get the full chain; TTS a light one; the Swar voices none (every chain lowered their realism score)
+    clean = vo.get("clean", "normal" if vo.get("file") else False if engine.startswith("nepali") else "light")
     if clean:
         voice = audio.clean_voice(raw, work / "voice.wav", clean)
     length = ff.duration(voice)
@@ -683,7 +685,8 @@ def render_format(recipe, fmt_name, out, work, brand, voice_pack, log=print, gri
     if show_caps:
         write_ass(words, work / "captions.ass", w, h, font=cap.get("font"), color=cap.get("color", "#ffffff"),
                   accent=cap.get("accent", brand.accent), words_per_line=cap.get("words"),
-                  position=cap_pos, uppercase=cap.get("uppercase"), style=style, box_color=brand.ink)
+                  position=cap_pos, uppercase=cap.get("uppercase"), style=style, box_color=brand.ink,
+                  size=round(w * float(cap["size"])) if cap.get("size") else None)   # size: fraction of width
         vf.append(f"ass=captions.ass:fontsdir='{FONT_DIR}'")
     grain = recipe.get("grain", brand.grain)
     if grain:

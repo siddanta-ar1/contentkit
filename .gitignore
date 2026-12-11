@@ -3,3 +3,7 @@ out/
 __pycache__/
 *.egg-info/
 content/
+
+# local data: the 14 GB reference library and its analysis stay on the Mac
+/research/
+.DS_Store

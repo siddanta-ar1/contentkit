@@ -51,7 +51,8 @@ def font_file(spec=DEFAULT_FONT):
     try:   # any open font by name, from Fontsource (no key), cached in ~/.contentkit/fonts
         from .sources import fonts as fontsource
         w = NAMED_WEIGHTS.get(style.lower().replace("italic", "").strip() or "regular", 400)
-        return str(fontsource.get(fam.strip(), w, "italic" if "italic" in style.lower() else "normal"))
+        subset = "devanagari" if fam.strip().lower() in DEVANAGARI_FAMILIES else None
+        return str(fontsource.get(fam.strip(), w, "italic" if "italic" in style.lower() else "normal", subset))
     except Exception:
         pass
     for candidate in (spec, FALLBACK):
@@ -63,6 +64,26 @@ def font_file(spec=DEFAULT_FONT):
         except (OSError, subprocess.CalledProcessError):
             pass
     raise SystemExit(f"No font found for '{spec}'. Pass a .ttf/.otf path instead.")
+
+
+DEVANAGARI_FAMILIES = {"mukta", "tiro devanagari hindi", "noto sans devanagari", "noto serif devanagari", "hind",
+                       "rozha one", "khand", "yatra one", "baloo 2", "anek devanagari", "kalam"}
+
+
+def devanagari_for(spec):
+    """The open Devanagari face that stands in for a Latin-only brand font: serif -> Tiro Devanagari Hindi
+    (keeps italics), anything else -> Mukta at the nearest weight. Used per word, so mixed Nepali/English
+    lines keep the brand face on the English words."""
+    fam, _, style = str(spec).partition(":")
+    f, st = fam.strip().lower(), style.lower()
+    if f in DEVANAGARI_FAMILIES:
+        return spec
+    if any(k in f for k in ("serif", "garamond", "playfair", "fraunces", "lora", "merriweather", "dm serif", "bodoni")) \
+            and "sans" not in f:
+        return "Tiro Devanagari Hindi" + (":italic" if "italic" in st else "")
+    w = ("extrabold" if any(k in st for k in ("black", "extrabold", "heavy")) or f in ("anton", "bebas neue") else
+         "bold" if "bold" in st else "semibold" if any(k in st for k in ("semibold", "medium")) else "regular")
+    return f"Mukta:{w}"
 
 
 NAMED_WEIGHTS = {"thin": 100, "extralight": 200, "light": 300, "regular": 400, "medium": 500, "semibold": 600,
