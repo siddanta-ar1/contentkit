@@ -44,6 +44,16 @@ def font_file(spec=DEFAULT_FONT):
     key = ALIASES.get(spec.lower(), spec.lower())
     if key in BUNDLED:
         return str(FONT_DIR / BUNDLED[key])
+    fam, _, style = spec.partition(":")
+    installed = _installed(spec)
+    if installed:
+        return installed
+    try:   # any open font by name, from Fontsource (no key), cached in ~/.contentkit/fonts
+        from .sources import fonts as fontsource
+        w = NAMED_WEIGHTS.get(style.lower().replace("italic", "").strip() or "regular", 400)
+        return str(fontsource.get(fam.strip(), w, "italic" if "italic" in style.lower() else "normal"))
+    except Exception:
+        pass
     for candidate in (spec, FALLBACK):
         try:
             path = subprocess.run(["fc-match", "-f", "%{file}", candidate],
@@ -53,6 +63,22 @@ def font_file(spec=DEFAULT_FONT):
         except (OSError, subprocess.CalledProcessError):
             pass
     raise SystemExit(f"No font found for '{spec}'. Pass a .ttf/.otf path instead.")
+
+
+NAMED_WEIGHTS = {"thin": 100, "extralight": 200, "light": 300, "regular": 400, "medium": 500, "semibold": 600,
+                 "bold": 700, "extrabold": 800, "black": 900}
+
+
+def _installed(spec):
+    """The installed file for `spec` when fontconfig really has that family (not a substitute)."""
+    fam = spec.split(":")[0].strip().lower()
+    try:
+        out = subprocess.run(["fc-match", "-f", "%{family}\n%{file}", spec], capture_output=True, text=True,
+                             check=True).stdout.split("\n")
+    except (OSError, subprocess.CalledProcessError):
+        return None
+    families = [f.strip().lower() for f in out[0].split(",")]
+    return out[1].strip() if len(out) > 1 and fam in families and out[1].strip() else None
 
 
 def family(spec=DEFAULT_FONT):

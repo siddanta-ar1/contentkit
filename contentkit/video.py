@@ -606,6 +606,10 @@ def _read_footage(recipe, scenes, trans, w, h, log=print):
             continue
         taken = [tuple(e["pos"]) for e in sc.get("elements", []) if isinstance(e, dict)
                  and isinstance(e.get("pos"), (list, tuple))]
+        avoid = []
+        if sc.get("title") or sc.get("kicker"):   # keep elements off the title block
+            avoid.append({"top": (0.0, 0.34), "center": (0.33, 0.62), "bottom": (0.6, 0.9)}.get(
+                sc.get("title_position", "top"), (0.0, 0.34)))
         for e in autos:
             try:
                 if kind == "video":
@@ -621,7 +625,7 @@ def _read_footage(recipe, scenes, trans, w, h, log=print):
                     import numpy as _np
                     rgb = _np.asarray(im.crop((ox, oy, ox + cw, oy + ch)))
                 spot = smart.quiet_spot(rgb, size=float(e.get("size", els.DEFAULT_SIZE.get(e["type"], 0.3))),
-                                        taken=taken)
+                                        taken=taken, avoid=avoid)
             except Exception:
                 spot = els.DEFAULT_POS.get(e["type"], (0.5, 0.4))
             e["pos"] = [spot[0], spot[1]]
@@ -637,6 +641,8 @@ def render_format(recipe, fmt_name, out, work, brand, voice_pack, log=print, gri
     lut = fx.lut_for(look, work)
     scenes, trans, starts, total = plan(recipe, voice_len + delay if voice else 0, fmt["fps"], grid)
     scenes = [kits.expand(s) for s in scenes]
+    for s in scenes:
+        s.setdefault("emoji_set", recipe.get("emoji_set", "fluent-3d"))
     _read_footage(recipe, scenes, trans, w, h, log)
     for k in range(1, len(scenes)):           # edge transitions are drawn into both neighbouring clips
         if trans[k].get("edge"):
@@ -753,7 +759,71 @@ def render_video(recipe, out, workdir=None, log=print):
         return _render_video(recipe, out, Path(tmp), log)
 
 
+def _pick(hits, kind, want_secs=0.0, vertical=True):
+    """The best hit: right orientation, long enough (video), biggest."""
+    def score(a):
+        tall = a.height >= a.width if a.width and a.height else True
+        long_enough = (a.duration or 0) >= want_secs if kind == "video" else True
+        return (tall == vertical, long_enough, min(a.width or 0, 2160) * (a.height or 1))
+    return max(hits, key=score)
+
+
+def resolve_sources(recipe, log=print):
+    """`video: {search: "steam rising from momo"}`, `image: {search: ..., source: wikimedia}`,
+    `music: {search: "upbeat acoustic"}` -> local files from the free sources, checked against `use:`
+    (client | meme | personal, default client). Returns the sourced paths."""
+    from . import sources
+    use = recipe.get("use", "client")
+    vertical = get_format(recipe.get("format", "reel"))["h"] >= get_format(recipe.get("format", "reel"))["w"]
+    used = []
+
+    def one(spec, kind, secs=0.0):
+        hits = sources.find(kind, spec["search"], n=12, use=spec.get("use", use), source=spec.get("source"),
+                            **({"orientation": "portrait" if vertical else "landscape"}
+                               if spec.get("source") in ("pexels", "unsplash") else {}))
+        if not hits:
+            raise SystemExit(f"no {kind} found for '{spec['search']}' that `use: {use}` allows")
+        path, a, last = None, None, None
+        best = _pick(hits, kind, secs, vertical)
+        for cand in [best] + [h for h in hits if h is not best]:
+            try:
+                path, a = str(sources.get(cand)), cand
+                break
+            except sources.SourceError as e:   # refused / gone: the next hit
+                last = e
+        if not path:
+            raise SystemExit(f"could not download any {kind} for '{spec['search']}': {last}")
+        log(f"  {kind}: '{spec['search']}' -> {a.source} \"{a.title[:40]}\" ({a.license})")
+        used.append(path)
+        return path
+
+    for sc in recipe.get("scenes", []):
+        for kind in ("video", "image"):
+            v = sc.get(kind)
+            if isinstance(v, dict) and v.get("search"):
+                sc[kind] = one(v, kind, float(sc.get("duration") or 3) + float(v.get("start", 0)))
+                if v.get("start") is not None:
+                    sc.setdefault("start", v["start"])
+        for e in sc.get("elements") or []:
+            if isinstance(e, dict) and e.get("type") == "gif" and isinstance(e.get("file"), dict):
+                e["file"] = one({**e["file"], "use": e["file"].get("use", "meme")}, "gif")
+    m = recipe.get("music")
+    if isinstance(m, dict) and m.get("search") and not m.get("file"):
+        m["file"] = one(m, "audio", float(recipe.get("duration") or 20))
+    return used
+
+
+def _write_credits(recipe, out, log):
+    from .sources import credits_for
+    lines = credits_for(recipe.get("_sourced", []))
+    if lines:
+        f = Path(out).with_suffix(".credits.txt") if Path(out).suffix else Path(out) / "credits.txt"
+        f.write_text("\n".join(lines) + "\n")
+        log(f"credits needed ({len(lines)}): put them in the caption or description -> {f}")
+
+
 def _render_video(recipe, out, base_work, log):
+    recipe["_sourced"] = resolve_sources(recipe, log)
     brand = load_brand(recipe.get("brand"))
     base_work.mkdir(parents=True, exist_ok=True)
     voice_pack = prepare_voice(recipe, base_work, log)
@@ -763,6 +833,7 @@ def _render_video(recipe, out, base_work, log):
 
     if not formats:
         render_format(recipe, recipe.get("format", "reel"), out, base_work, brand, voice_pack, log, grid)
+        _write_credits(recipe, out, log)
         if recipe.get("srt") and voice_pack[3]:
             write_srt(voice_pack[3], out.with_suffix(".srt"))
         return out.resolve()
@@ -789,5 +860,6 @@ def _render_video(recipe, out, base_work, log):
                 "spec": {"video": "H.264 High, yuv420p, BT.709, CRF 18 capped at 16 Mb/s (VBV 16M), faststart",
                          "audio": "AAC 256 kb/s, 48 kHz, two-pass loudnorm to -14 LUFS / -1 dBTP"}}
     (out_dir / "manifest.json").write_text(json.dumps(manifest, indent=2))
+    _write_credits(recipe, out_dir, log)
     log(f"delivered {len(files)} videos + {len(extras.get('images', []))} images to {out_dir}")
     return out_dir.resolve()

@@ -12,6 +12,12 @@
     - {type: speech, text: "wait for it…"}
     - {type: countdown, from: 3, at: 0, step: 0.6}
     - {type: sparkles} · {type: confetti} · {type: rec}
+    - {type: icon, icon: "mdi:truck-fast", text: "Free delivery"}  # any of 200k Iconify icons (sources/icons.py)
+    - {type: emoji, char: "🔥", set: noto-animated}               # moving emoji (Noto Animated, CC BY)
+    - {type: gif, file: dance.gif}                               # any animated GIF/WebP with transparency
+
+Emoji come from an open set so they look the same everywhere: fluent-3d (default), noto, twemoji, openmoji,
+noto-animated, or `system` for the installed colour-emoji font. Recipes can set `emoji_set:` once.
 
 Common keys: at / until (seconds into the scene), pos [x, y] (centre, 0-1 of the frame), size (share of
 the frame width), anim (pop | slide | bounce | fade | shake | float | none), sfx (a sound name, or null).
@@ -28,15 +34,15 @@ from . import typo
 from .formats import safe_zone
 from .layouts import Page
 
-SOUNDS = {"emoji": "pop", "sticker": "pop", "price": "cha-ching", "arrow": "swish", "check": "ding",
+SOUNDS = {"icon": "pop", "gif": "pop", "emoji": "pop", "sticker": "pop", "price": "cha-ching", "arrow": "swish", "check": "ding",
           "cross": "buzzer", "stars": "sparkle", "pin": "pop", "follow": "click", "subscribe": "click",
           "like": "pop", "speech": "pop", "sparkles": "sparkle", "confetti": "confetti", "countdown": "tick",
           "rec": None}
-DEFAULT_POS = {"emoji": (0.78, 0.3), "sticker": (0.74, 0.22), "price": (0.7, 0.62), "arrow": (0.5, 0.5),
+DEFAULT_POS = {"icon": (0.76, 0.3), "gif": (0.72, 0.32), "emoji": (0.78, 0.3), "sticker": (0.74, 0.22), "price": (0.7, 0.62), "arrow": (0.5, 0.5),
                "check": (0.5, 0.62), "cross": (0.5, 0.62), "stars": (0.5, 0.68), "pin": (0.5, 0.2),
                "follow": (0.5, 0.74), "subscribe": (0.5, 0.74), "like": (0.82, 0.6), "speech": (0.5, 0.3),
                "countdown": (0.5, 0.45)}
-DEFAULT_SIZE = {"emoji": 0.18, "sticker": 0.3, "price": 0.42, "arrow": 0.22, "check": 0.7, "cross": 0.7,
+DEFAULT_SIZE = {"icon": 0.16, "gif": 0.3, "emoji": 0.18, "sticker": 0.3, "price": 0.42, "arrow": 0.22, "check": 0.7, "cross": 0.7,
                 "stars": 0.62, "pin": 0.62, "follow": 0.5, "subscribe": 0.5, "like": 0.16, "speech": 0.6,
                 "countdown": 0.4}
 EMOJI_FONTS = ["/System/Library/Fonts/Apple Color Emoji.ttc", "/usr/share/fonts/truetype/noto/NotoColorEmoji.ttf",
@@ -58,10 +64,10 @@ def _text_size(d, text, font):
     return b[2] - b[0], -b[1]
 
 
-def _pill(text, font, fg, bg, pad, radius=None, outline=None, icon=None):
+def _pill(text, font, fg, bg, pad, radius=None, outline=None, icon=None, icon_img=None):
     tmp = ImageDraw.Draw(Image.new("RGBA", (1, 1)))
     tw, th = _text_size(tmp, text, font)
-    iw = th * 1.3 if icon else 0
+    iw = th * 1.3 if icon or icon_img else 0
     W, H = int(tw + iw + pad * 2.4), int(th + pad * 2)
     img = Image.new("RGBA", (W + 8, H + 8), (0, 0, 0, 0))
     d = ImageDraw.Draw(img)
@@ -70,6 +76,10 @@ def _pill(text, font, fg, bg, pad, radius=None, outline=None, icon=None):
     x = 4 + pad * 1.2
     if icon:
         icon(d, x, 4 + H / 2, th)
+        x += iw
+    elif icon_img:
+        ic = icon_img.resize((round(th * 1.05), round(th * 1.05 * icon_img.height / icon_img.width)), Image.LANCZOS)
+        img.alpha_composite(ic, (int(x), int(4 + H / 2 - ic.height / 2)))
         x += iw
     d.text((x, 4 + H / 2 + th / 2), text, font=font, fill=fg, anchor="ls")
     return img
@@ -105,7 +115,21 @@ def _star(img, cx, cy, r, fill, frac=1.0, empty=(255, 255, 255, 90)):
         img.alpha_composite(clip)
 
 
-def _emoji(char, px):
+def _emoji(char, px, emoji_set="fluent-3d"):
+    if emoji_set and emoji_set != "system":
+        try:
+            from .sources import emoji as emoji_src
+            f = emoji_src.get(char, emoji_set)
+            if f.suffix == ".svg":
+                from .svgraster import render
+                img = render(f.read_text(), px * 2)
+            else:
+                img = Image.open(f).convert("RGBA")
+            box = img.getbbox()
+            img = img.crop(box) if box else img
+            return img.resize((px, max(1, round(px * img.height / img.width))), Image.LANCZOS)
+        except Exception:   # offline or not in that set: the installed emoji font
+            pass
     for path in EMOJI_FONTS:
         if Path(path).exists():
             for size in (160, 137, 109, 96, 64):          # bitmap emoji fonts only render at their strike sizes
@@ -129,7 +153,22 @@ def draw(e, w, h, brand):
     size = float(e.get("size", DEFAULT_SIZE.get(t, 0.3)))
     accent, ink, paper = e.get("color", brand.accent), brand.ink, brand.paper
     if t == "emoji":
-        return _emoji(e.get("char", "🔥"), round(w * size))
+        return _emoji(e.get("char", "🔥"), round(w * size), e.get("set", "fluent-3d"))
+    if t == "icon":
+        from .sources import icons
+        name = e.get("icon", "mdi:star")
+        if e.get("text"):
+            f = _font(brand, 4.4 * u, w, h)
+            ic = icons.png(name, 256, e.get("icon_color", accent))
+            return _pill(e["text"], f, _rgba(ink), _rgba(e.get("bg", paper), 240), 2 * u, icon_img=ic)
+        s_ = round(w * size)
+        if e.get("badge", True):   # white icon on an accent disc
+            out = Image.new("RGBA", (s_, s_), (0, 0, 0, 0))
+            ImageDraw.Draw(out).ellipse((0, 0, s_ - 1, s_ - 1), fill=_rgba(e.get("bg", accent)))
+            ic = icons.png(name, round(s_ * 0.56), e.get("icon_color", "#ffffff"))
+            out.alpha_composite(ic, ((s_ - ic.width) // 2, (s_ - ic.height) // 2))
+            return out
+        return icons.png(name, s_, e.get("icon_color", accent))
     if t in ("sticker", "price", "follow", "subscribe", "check", "cross", "pin", "speech"):
         f = _font(brand, 5.2 * u * size / DEFAULT_SIZE.get(t, 0.3) ** 0.5 if t == "sticker" else 4.4 * u, w, h)
         if t == "sticker":
@@ -293,18 +332,41 @@ def _anim(e, at):
     return None, "0", "0"
 
 
+def _moving_file(e):
+    """The animated file behind an element, or None: gif elements, and emoji from the noto-animated set."""
+    if e["type"] == "gif":
+        if not e.get("file"):
+            raise SystemExit("a gif element needs `file:` (an animated .gif or .webp with transparency)")
+        return str(e["file"])
+    if e["type"] == "emoji" and e.get("set") == "noto-animated":
+        try:
+            from .sources import emoji as emoji_src
+            return str(emoji_src.get(e.get("char", "🔥"), "noto-animated", "gif"))
+        except Exception:
+            return None
+    return None
+
+
 def overlay_graph(scene, w, h, fps, dur, brand, platform, work, i, last, n_in):
     """Animated elements for one scene. Returns (inputs, graph parts, last label, next input index)."""
     inputs, graph = [], []
     for k, e in enumerate(_expand(scene.get("elements") or [], dur)):
-        img = draw(e, w, h, brand)
-        png = Path(work) / f"el_{i:03d}_{k}.png"
-        img.save(png)
+        if e["type"] == "emoji" and "set" not in e and scene.get("emoji_set"):
+            e = {**e, "set": scene["emoji_set"]}
         at = float(e.get("at", 0))
         until = min(float(e.get("until", dur)), dur)
-        inputs += ["-loop", 1, "-framerate", fps, "-t", dur, "-i", png]
+        moving = _moving_file(e)
+        if moving:   # animated GIF / WebP: looped, sized, and started when the element appears
+            px = round(w * float(e.get("size", DEFAULT_SIZE.get(e["type"], 0.3))))
+            inputs += ["-ignore_loop", 0, "-t", dur, "-i", moving]
+            f = f"[{n_in}:v]fps={fps},setpts=PTS-STARTPTS+{at:.3f}/TB,format=rgba,scale={px}:-2"
+        else:
+            img = draw(e, w, h, brand)
+            png = Path(work) / f"el_{i:03d}_{k}.png"
+            img.save(png)
+            inputs += ["-loop", 1, "-framerate", fps, "-t", dur, "-i", png]
+            f = f"[{n_in}:v]format=rgba"
         sc, dx, dy = _anim(e, at)
-        f = f"[{n_in}:v]format=rgba"
         if e.get("anim") == "fade" or e["type"] == "sparkles":
             f += f",fade=t=in:st={at:.3f}:d=0.25:alpha=1"
         if until < dur - 0.05:

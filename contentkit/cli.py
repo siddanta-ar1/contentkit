@@ -5,7 +5,7 @@ Plan        shotlist, hooks, reference, places
 Video       video, template, cut, textcut, captions, proof, analyze
 Audio       beats, clean, master, tts, sfx
 Clipping    clip, drive
-Assets      fetch, formats
+Assets      fetch, formats, sources, find, icon, meme, font, palette
 Setup       skill, private, config
 """
 import argparse
@@ -68,6 +68,11 @@ def cmd_sfx(a):
             sfx.get_pack(a.target)
     elif a.action == "freesound":
         sfx.get_freesound(a.target, a.name)
+    elif a.action == "openverse":
+        if a.target:
+            sfx.get_openverse(a.target, a.name)
+        else:
+            sfx.fill_roles()
     elif a.action == "roles":
         man = sfx.list_sfx()
         for role in sfx.ROLES:
@@ -524,6 +529,73 @@ def cmd_drive(a):
         drive.publish(job, meta, made, held)
 
 
+def cmd_sources(a):
+    from .sources import catalog, key
+    if a.action == "table":
+        print(catalog.table())
+        return
+    for c in catalog.C:
+        if a.action == "status" and c["status"] not in ("built", "key"):
+            continue
+        ready = "ready" if c["status"] == "built" or (c["status"] == "key" and key(c["env"])) else \
+            f"needs {c['env']}" if c["status"] == "key" else c["status"]
+        print(f"{c['id']:<22} {c['kind']:<14} {ready:<28} client: {c['client']:<7} {c['license'][:40]}")
+
+
+def cmd_find(a):
+    from . import sources
+    hits = sources.find(a.kind, a.query, n=a.n, use=a.use, source=a.source)
+    for k, h in enumerate(hits):
+        print(f"{k:>2}  {h.source:<10} {h.license:<10} {h.width}x{h.height} {h.duration:>5.1f}s  {h.title[:50]}"
+              f"\n    {h.page or h.url}")
+    for k in a.get or []:
+        p = sources.get(hits[k], a.output)
+        print(f"saved {p}" + (f"\n  credit: {hits[k].credit()}" if hits[k].needs_credit else ""))
+
+
+def cmd_icon(a):
+    from .sources import icons
+    if ":" not in a.name:
+        for name, lic in icons.search(a.name, a.n):
+            print(f"{name:<40} {lic}")
+        return
+    out = a.output or f"{a.name.replace(':', '-')}.png"
+    icons.png(a.name, a.size, a.color).save(out)
+    print(out)
+
+
+def cmd_meme(a):
+    from .sources import providers, get
+    if a.action == "templates":
+        for t in providers.memegen_templates(a.args[0] if a.args else "", 60):
+            print(f"{t.extra['id']:<18} {t.extra['lines']} lines  {t.title}")
+        return
+    if len(a.args) < 2:
+        raise SystemExit('contentkit meme make <template> "top line" ["bottom line" ...] -o meme.png')
+    path = get(providers.memegen_render(a.args[0], a.args[1:]), a.output and str(Path(a.output).parent))
+    if a.output:
+        Path(path).replace(a.output)
+        path = a.output
+    print(f"{path}\n(meme template: for our own posts and commentary only, not client ads)")
+
+
+def cmd_palette(a):
+    from . import designkit as D
+    base = a.color
+    if Path(base).is_file():
+        cols = D.from_image(base, a.n)
+        print("from image: " + "  ".join(cols))
+        base = cols[0]
+    print(f"{a.harmony}: " + "  ".join(D.harmony(base, a.harmony)))
+    print("scale: " + "  ".join(f"{k}:{v}" for k, v in D.scale(base).items()))
+    print(f"text on {base}: {D.best_text(base)}  (APCA Lc {D.apca(D.best_text(base), base):.0f})")
+
+
+def cmd_font(a):
+    from .sources import fonts
+    print(fonts.get(a.family, a.weight, "italic" if a.italic else "normal", a.subset))
+
+
 def cmd_remake(a):
     from . import viggle
     prompt = Path(a.prompt_file).read_text().strip() if a.prompt_file else a.prompt
@@ -632,8 +704,9 @@ def main(argv=None):
     s.add_argument("-o", "--output")
 
     s = cmd("sfx", cmd_sfx, "sound effects library")
-    s.add_argument("action", choices=["init", "list", "add", "play", "import", "get", "freesound", "roles"],
-                   help="get <pack>: a known CC0 pack · import <zip|folder> --name PACK · freesound <query> --name ROLE")
+    s.add_argument("action", choices=["init", "list", "add", "play", "import", "get", "freesound", "openverse", "roles"],
+                   help="get <pack>: a known CC0 pack · import <zip|folder> --name PACK · freesound <query> --name ROLE"
+                        " · openverse [<query> --name ROLE]: CC0 sounds without a key (no query: fill every role)")
     s.add_argument("target", nargs="?")
     s.add_argument("--name")
     s.add_argument("--source")
@@ -816,6 +889,42 @@ def main(argv=None):
     s.add_argument("action", choices=["list", "new"])
     s.add_argument("name", nargs="?")
     s.add_argument("dest", nargs="?")
+
+    s = cmd("sources", cmd_sources, "free media/asset sources: what is ready, what needs a key, licences")
+    s.add_argument("action", nargs="?", default="list", choices=["list", "status", "table"])
+
+    s = cmd("find", cmd_find, "search free images, video, audio, art, memes, GIFs (licence-checked)")
+    s.add_argument("kind", choices=["image", "video", "audio", "sfx", "art", "space", "meme", "gif"])
+    s.add_argument("query")
+    s.add_argument("-n", type=int, default=10)
+    s.add_argument("--use", default="client", choices=["client", "meme", "personal"])
+    s.add_argument("--source", help="one provider, e.g. openverse, wikimedia, pexels")
+    s.add_argument("--get", type=int, nargs="*", help="download these result numbers")
+    s.add_argument("-o", "--output", help="folder for --get (default ~/.contentkit/sources)")
+
+    s = cmd("icon", cmd_icon, "search Iconify icons, or render one ('mdi:truck-fast') to PNG")
+    s.add_argument("name")
+    s.add_argument("-o", "--output")
+    s.add_argument("--size", type=int, default=512)
+    s.add_argument("--color", default="#ffffff")
+    s.add_argument("-n", type=int, default=20)
+
+    s = cmd("meme", cmd_meme, "meme templates (memegen.link) and finished meme pictures")
+    s.add_argument("action", choices=["templates", "make"])
+    s.add_argument("args", nargs="*")
+    s.add_argument("-o", "--output")
+
+    s = cmd("palette", cmd_palette, "OKLCH palette, tint scale and readable text colour from a colour or a photo")
+    s.add_argument("color", help="#hex or an image file")
+    s.add_argument("--harmony", default="analogous", choices=["complementary", "analogous", "triadic", "split",
+                                                               "tetradic", "monochrome"])
+    s.add_argument("-n", type=int, default=5)
+
+    s = cmd("font", cmd_font, "download any open font by name (Fontsource)")
+    s.add_argument("family")
+    s.add_argument("--weight", type=int, default=400)
+    s.add_argument("--italic", action="store_true")
+    s.add_argument("--subset", help="latin (default), latin-ext, devanagari ...")
 
     s = cmd("remake", cmd_remake, "Viggle Remake: replace the people in a video with character images")
     s.add_argument("video", help="driving video (5-16 s, or up to 60 s with --mode agent)")

@@ -263,6 +263,75 @@ def get_pack(name, log=print):
     return 0
 
 
+ROLE_QUERIES = {"whoosh": "whoosh", "whip": "whip swish", "pop": "pop", "click": "click", "impact": "impact hit",
+                "ding": "ding bell", "error": "error buzzer", "coin": "coins", "glitch": "glitch",
+                "riser": "riser", "camera": "camera shutter", "tick": "clock tick", "boom": "boom bass"}
+
+
+ROLE_WORDS = {"whoosh": ("whoosh", "swoosh", "swish", "woosh", "swipe"), "whip": ("whip", "swish", "swoosh", "swipe", "whoosh"),
+              "pop": ("pop", "bubble", "pluck"), "click": ("click", "tap", "button"),
+              "impact": ("impact", "thud", "slam", "hit"), "ding": ("ding", "bell", "chime", "correct"),
+              "error": ("error", "buzzer", "wrong", "fail"), "coin": ("coin", "cash", "ching"),
+              "glitch": ("glitch", "vhs", "static", "digital"), "riser": ("riser", "rise", "sweep", "build"),
+              "camera": ("shutter", "camera"), "tick": ("tick", "clock"), "boom": ("boom", "sub", "bass", "explosion")}
+ROLE_NOT = ("door", "knock", "notification", "punch", "voice", "speech", "music", "song", "loop")
+
+
+def _fits_role(title, role):
+    t = title.lower()
+    if re.match(r"^(ll-|lingualibre|[a-z]{2,3}-)?q\d+-|lingua", t.replace(" ", "-")) or "hit me" in t:
+        return False   # Lingua Libre pronunciations ("LL-Q1860 (eng)-...-early riser") and song titles
+    return any(w in t for w in ROLE_WORDS.get(role, (role,))) and not any(w in t for w in ROLE_NOT)
+
+
+def get_openverse(query, role=None, n=4, max_seconds=4.0, log=print):
+    """CC0 sound effects without any key: Openverse's audio index (Freesound, Jamendo, Wikimedia ...),
+    filtered to CC0 and short clips, normalised and filed under a role like the other packs."""
+    from .sources import find, get
+    role = role or _role(query)
+    hits = [a for a in find("sfx", query, n=20, use="client", license="cc0", max_seconds=max_seconds)
+            if _fits_role(a.title, role)]   # the title must name the sound: search relevance alone lets odd takes in
+    pack = f"openverse-{re.sub(r'[^a-z0-9]+', '-', query.lower()).strip('-')}"
+    dest = LIBRARY / "packs" / pack
+    dest.mkdir(parents=True, exist_ok=True)
+    man = _manifest()
+    got = 0
+    for a in hits:
+        if got >= n:
+            break
+        try:
+            raw = get(a)
+        except Exception as e:
+            log(f"  skip {a.title}: {e}")
+            continue
+        out = dest / f"{re.sub(r'[^a-z0-9]+', '-', a.title.lower()).strip('-')[:40] or 'sound'}-{got}.wav"
+        tmp = out.with_suffix(".tmp.wav")
+        ff.run(["-i", raw, "-t", max_seconds, "-af", "aformat=sample_rates=44100:channel_layouts=stereo", tmp])
+        gain = -1.0 - ff.peak_db(tmp)
+        ff.run(["-i", tmp, "-af", f"volume={gain:.2f}dB", out])
+        tmp.unlink()
+        man[f"{pack}/{out.stem}"] = {"file": str(out.relative_to(LIBRARY)), "source": a.page or a.url,
+                                     "license": "CC0 1.0", "author": a.author, "pack": pack, "role": role}
+        got += 1
+    _save_manifest(man)
+    log(f"{pack}: {got} CC0 sounds (role {role})")
+    return got
+
+
+def fill_roles(per_role=3, log=print):
+    """Real CC0 recordings for every role that only has the synth sound, from Openverse."""
+    man = _manifest()
+    total = 0
+    for role, query in ROLE_QUERIES.items():
+        if sum(1 for v in man.values() if v.get("role") == role) >= per_role:
+            continue
+        try:
+            total += get_openverse(query, role, per_role, log=log)
+        except Exception as e:
+            log(f"  {role}: {e}")
+    return total
+
+
 def get_freesound(query, role=None, n=8, max_seconds=3.0, log=print):
     """Top-rated CC0 sounds for a query from Freesound (HQ previews). Needs FREESOUND_API_KEY."""
     key = os.environ.get("FREESOUND_API_KEY")

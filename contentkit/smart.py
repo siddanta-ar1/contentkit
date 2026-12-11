@@ -158,7 +158,7 @@ def face_focus(src, t, w, h, focus=(0.5, 0.5), min_size=0.06):
 SPOTS = [(0.28, 0.2), (0.72, 0.2), (0.5, 0.3), (0.26, 0.42), (0.74, 0.42), (0.28, 0.6), (0.72, 0.6), (0.5, 0.66)]
 
 
-def quiet_spot(rgb, size=0.3, caption_top=0.78, spots=SPOTS, faces=None, taken=()):
+def quiet_spot(rgb, size=0.3, caption_top=0.78, spots=SPOTS, faces=None, taken=(), avoid=()):
     """The spot (x, y) whose neighbourhood has the least detail, avoiding faces, the caption band and spots
     already used by another element in the same scene."""
     g = _gray(rgb, width=min(rgb.shape[1], 270))
@@ -176,6 +176,9 @@ def quiet_spot(rgb, size=0.3, caption_top=0.78, spots=SPOTS, faces=None, taken=(
         cost = float(energy[y0:y1, x0:x1].mean()) if x1 > x0 and y1 > y0 else 1e9
         for fx, fy, fw, fh in faces:   # never cover a face
             if abs(sx - fx) < (fw + size) / 2 and abs(sy - fy) < (fh + size * 0.4) / 2:
+                cost += 1e6
+        for y0, y1 in avoid:   # bands with type on them (the scene's title)
+            if y0 - 0.06 <= sy <= y1 + 0.06:
                 cost += 1e6
         for tx, ty in taken:
             if abs(sx - tx) < size * 0.8 and abs(sy - ty) < 0.12:

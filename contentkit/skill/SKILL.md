@@ -140,6 +140,19 @@ within a second. Cut so the payoff is the last thing; don't explain the joke on 
 - Sounds are thinned automatically (one per moment, at most 3 a second; `sfx_tidy: false` turns that off).
   Business content: one edit style, at most two accents per reel, no meme kits unless the user asks.
 
+## Free sources (full catalog: docs/sources.md in the contentkit repo)
+
+- **Media by search:** `image: {search: "...", source: wikimedia|openverse|cleveland|met|nasa}`,
+  `video: {search: "..."}` (Pexels/Pixabay keys), `music: {search: "..."}`. Licence-checked for
+  `use: client` (default), `meme` or `personal`; credits needed go to `<video>.credits.txt` (put them in the caption).
+- **Icons:** `{type: icon, icon: "mdi:truck-delivery", text: "Home delivery"}`; find names with `contentkit icon "truck"`.
+- **Emoji:** open sets so they look the same everywhere (`emoji_set: fluent-3d` default; `set: noto-animated` moves).
+- **Fonts:** any open font by name is fetched from Fontsource automatically (`contentkit font "Young Serif"`).
+- **Colour:** `contentkit palette "#hex"` or `palette photo.jpg` (OKLCH harmony, tint scale, readable text colour).
+- **Memes:** `contentkit meme templates`, `meme make drake "top" "bottom"`: our own posts only, never client ads.
+- **Sound:** `contentkit sfx openverse` fills every role with real CC0 recordings (no key).
+- `contentkit sources status` shows what is ready and which free key switches on more.
+
 ## Footage fixes and meme placement (video scenes)
 
 | Need | Recipe |
