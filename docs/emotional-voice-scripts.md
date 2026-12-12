@@ -61,7 +61,7 @@ A flat script is the most common reason a voice "feels the same". Plan the turns
 | Beat (30 s reel) | Seconds | Emotion | What the line does |
 |---|---|---|---|
 | Hook | 0-3 | `surprised`, `worried` or `excited` | a question or a surprising fact, one short sentence |
-| Problem | 3-8 | `worried` 0.7 / `sad` 0.6 | the viewer's pain in their own words; quieter, slower |
+| Problem | 3-8 | `sad` 0.6 (maya's `worried` bank is weak, see below) | the viewer's pain in their own words; quieter |
 | Turn | 8-10 | `surprised` / `story` | "अनि..." / "तर एक दिन..." the moment things change |
 | Solution | 10-20 | `excited`, `happy` | what it is, what it does; short punchy sentences |
 | Proof | 20-25 | `warm` or `serious` | a number, a name, a place: steadier delivery = believable |
@@ -138,6 +138,32 @@ After (same facts; directed, and the words loosened into speech):
 [warm] के बनाउनु छ, भन्नुहोस् न। हामी योजना, समय र मूल्यसहित जवाफ दिन्छौँ।
 [urgent 0.6] ओ एम एक्स ल्याब डट कम डट एन पी।
 ```
+
+## Measured: the Nepali voice lab (2026-12-12)
+
+Seven rounds on one 35 s reel script (maya, emotion banks), plus one-line experiments. Every take was scored by
+Kriti read-back, Whisper large-v3-turbo read-back, the emotion2vec+ judge that picks takes, and, independently,
+SenseVoice (emotion), SQUIM (predicted naturalness MOS, PESQ, SI-SDR) and pitch/energy measures.
+
+| What | Result |
+|---|---|
+| Every take for emotional lines (no early stop at two perfect read-backs) | sad +0.04 -> +0.73, happy -0.13 -> +0.60 judged emotion, read-back error unchanged; now the default (`CONTENTKIT_EXPLORE=0` turns it off) |
+| An interjection opening the line (`वाह!`) | flat excited line -> upbeat by **both** judges (emotion2vec surprised +0.74, SenseVoice happy), 3.9% error |
+| `[excited]` tag alone on a list of nouns | neutral in 6 of 6 takes: tags cannot add feeling the words do not carry |
+| Global `speed` 0.92 / 0.88 | pace barely moved (F5 copies the reference's rate), excited and happy lines went neutral: do not slow the whole script |
+| Time-stretching the bank reference for `slow` lines | better alone (sad 0.85x: emotion +0.84, MOS 4.46), worse in the full script (MOS 3.87 at 0.9x and 0.82x): not adopted |
+| cfg 3.0 | no effect on emotion (Swar's own tests: cfg 1.5-2.5, NFE 64, sway -0.5 no gain either) |
+| Activation steering (EmoSteer-style) from the neutral reference | unit vector x4: emotion2vec happy +0.71 at 2.6% error, but a *narrower* melody and SenseVoice not happy (the judge is fooled, the voice is not livelier); x8 breaks the speech. Not adopted |
+| Naturalness across all rounds | SQUIM 4.36-4.39 for every version: none of the changes cost realism |
+
+How far to trust the judges: emotion2vec+ and SenseVoice agree on 38-75% of lines. Neither ever hears Nepali
+*sad* reliably (Swar's authors saw the same on real recordings: sad 0.16, fear 0.08). Whisper drops whole
+sentences in Nepali (its error doubles when it does); read its transcript, not only the number. Use both emotion
+judges and agree with a listener before believing an emotion score.
+
+What still limits the voice is the reference: maya's bank pieces are model-made, `worried` and `angry` scored
+about 0 when the bank was built and `story` / `inspiring` 0.35-0.40. Real emotional recordings from a consenting
+speaker (`contentkit tts --enroll`) are the next real gain.
 
 ## For script writers (people and models)
 

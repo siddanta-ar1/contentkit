@@ -51,8 +51,10 @@ def font_file(spec=DEFAULT_FONT):
     try:   # any open font by name, from Fontsource (no key), cached in ~/.contentkit/fonts
         from .sources import fonts as fontsource
         w = NAMED_WEIGHTS.get(style.lower().replace("italic", "").strip() or "regular", 400)
-        subset = "devanagari" if fam.strip().lower() in DEVANAGARI_FAMILIES else None
-        return str(fontsource.get(fam.strip(), w, "italic" if "italic" in style.lower() else "normal", subset))
+        italic = "italic" if "italic" in style.lower() else "normal"
+        if fam.strip().lower() in DEVANAGARI_FAMILIES:
+            return str(_devanagari_with_latin(fontsource, fam.strip(), w, italic))
+        return str(fontsource.get(fam.strip(), w, italic, None))
     except Exception:
         pass
     for candidate in (spec, FALLBACK):
@@ -64,6 +66,26 @@ def font_file(spec=DEFAULT_FONT):
         except (OSError, subprocess.CalledProcessError):
             pass
     raise SystemExit(f"No font found for '{spec}'. Pass a .ttf/.otf path instead.")
+
+
+def _devanagari_with_latin(fontsource, family, weight, style):
+    """Fontsource splits a font into per-script files, and its Devanagari file has no ASCII punctuation or
+    digits, so '?', ',', '+' and '%' in a Nepali headline drew as empty boxes. Merge the Latin file into it
+    (same family, same metrics): one font that sets both scripts. Falls back to the Devanagari file alone."""
+    deva = Path(fontsource.get(family, weight, style, "devanagari"))
+    out = deva.with_name(deva.stem + "+latin.ttf")
+    if out.exists():
+        return out
+    try:
+        latin = Path(fontsource.get(family, weight, style, "latin"))
+        from fontTools.merge import Merger
+        merged = Merger().merge([str(deva), str(latin)])
+        tmp = out.with_suffix(".tmp")
+        merged.save(str(tmp))
+        tmp.replace(out)
+        return out
+    except Exception:
+        return deva
 
 
 DEVANAGARI_FAMILIES = {"mukta", "tiro devanagari hindi", "noto sans devanagari", "noto serif devanagari", "hind",

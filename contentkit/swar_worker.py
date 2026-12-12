@@ -406,9 +406,10 @@ def settings(job):
     return s
 
 
-def takes_for(text, voice, s, takes, work, piece=None, seed0=0):
+def takes_for(text, voice, s, takes, work, piece=None, seed0=0, explore=False):
     """`takes` candidate readings of one sentence, each read back and scored for accuracy:
-    [{file, err, heard, piece, cfg, seed, ref}]. Stops early once two takes read back perfectly."""
+    [{file, err, heard, piece, cfg, seed, ref}]. Stops early once two takes read back perfectly, unless `explore`:
+    then every take is made, so the emotion judge has more than two accurate readings to choose the feeling from."""
     _swar_path()
     import soundfile as sf
     from clone import cross_script_speed, set_pace, speed_for, to_model_text
@@ -449,7 +450,7 @@ def takes_for(text, voice, s, takes, work, piece=None, seed0=0):
         err = word_err(text, h) if english else char_err(normalize(text), h)
         cands.append({"file": str(p), "err": err, "heard": h, "piece": Path(pc["wav"]).stem, "cfg": cfg, "seed": seed,
                       "ref": ref})
-        if err == 0 and sum(c["err"] == 0 for c in cands) >= 2:
+        if not explore and err == 0 and sum(c["err"] == 0 for c in cands) >= 2:
             break
     return cands
 
@@ -458,13 +459,16 @@ def say_sentence(text, voice, s, takes, work, seed0=0, piece=None, emotion=None,
     """Best of `takes` candidates for one sentence -> (take, number of takes). Accuracy first: only takes within
     3 points of the best read-back compete. Among them, with `emotion` and the emotion judge installed, the take
     that sounds most like the emotion wins; otherwise the one whose melody spread is closest to the style's."""
-    cands = takes_for(text, voice, s, takes, work, piece=piece, seed0=seed0)
+    import swar_emotion as E
+    # a feeling needs choices: lines with an emotion the judge can hear make every take (CONTENTKIT_EXPLORE=0: off)
+    explore = bool(emotion and emotion != "neutral" and os.environ.get("CONTENTKIT_EXPLORE", "1") != "0"
+                   and E.judge_ready())
+    cands = takes_for(text, voice, s, takes, work, piece=piece, seed0=seed0, explore=explore)
     if not cands:
         raise RuntimeError(f"every take came out silent: {text!r}")
     floor = min(c["err"] for c in cands)
     good = [c for c in cands if c["err"] <= floor + 0.03]
     if len(good) > 1:
-        import swar_emotion as E
         if emotion and E.judge_ready():
             for c in good:
                 c["emo_score"], info = E.score(c["file"], emotion, base)
@@ -665,7 +669,9 @@ def run(job):
             gain = emo["gain"] * float(seg.get("intensity") or 1.0)
             w = level(w, sr, SPEECH_DB + gain)
             w = emphasise(w, sr, best["file"], seg["text"], seg["emphasis"], room_tone(ref, 0.2))
+            t_start = sum(len(a) for a in audio) / sr + 0.12      # 0.12 s lead of room tone goes in front
             audio.append(fade(w, sr))
+            t_end = t_start + len(w) / sr
             if k < len(segs) - 1:
                 if seg["pause"] is not None:
                     gap = seg["pause"]
@@ -673,6 +679,7 @@ def run(job):
                     gap = s0.get("pause", 1.0) * emo["pause"] * pause_after(seg["text"], segs[k + 1]["para"] != seg["para"], rng)
                 audio.append(room_tone(ref, gap))
             rows.append({"text": seg["text"], "emotion": seg["emotion"], "intensity": seg["intensity"],
+                         "start": round(t_start, 3), "end": round(t_end, 3),
                          "bank": from_bank, "heard": best["heard"], "err": round(best["err"], 3), "takes": n,
                          "piece": best["piece"], **({"sounds": best["heard_as"], "emotion_score": round(best["emo_score"], 2)}
                                                     if "emo_score" in best else {})})

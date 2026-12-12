@@ -110,3 +110,24 @@ def test_male_voice_has_the_announcer_profile_and_plain_does_not():
 def test_profile_and_style_melody_is_capped():
     assert W.settings({"voice": "aarav", "style": "excited"})["range"] == W.MAX_RANGE
     assert W.settings({"voice": "maya", "style": "sad"})["range"] == pytest.approx(0.65)
+
+
+def test_emotional_lines_make_every_take_so_the_judge_has_a_choice(monkeypatch, tmp_path):
+    """Two perfect read-backs used to end a line; then the emotion judge chose between two takes. In the
+    2026-12-12 voice lab, making all takes lifted a sad line's judged emotion from +0.04 to +0.73 at 0% error."""
+    import sys
+    from pathlib import Path
+    sys.path.insert(0, str(Path(W.__file__).parent))
+    import swar_emotion as E
+    seen = []
+
+    def fake_takes(text, voice, s, takes, work, piece=None, seed0=0, explore=False):
+        seen.append(explore)
+        return [{"file": "a.wav", "err": 0.0}]
+    monkeypatch.setattr(W, "takes_for", fake_takes)
+    monkeypatch.setattr(E, "judge_ready", lambda: True)
+    W.say_sentence("x", "maya", {}, 4, tmp_path, emotion="sad")
+    W.say_sentence("x", "maya", {}, 4, tmp_path, emotion="neutral")
+    monkeypatch.setenv("CONTENTKIT_EXPLORE", "0")
+    W.say_sentence("x", "maya", {}, 4, tmp_path, emotion="sad")
+    assert seen == [True, False, False]
