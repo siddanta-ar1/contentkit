@@ -1,0 +1,11 @@
+[
+ {"tag": "excited_base",      "text": "चुस्की चिया घर! इलामको ताजा पत्ती, घरकै दूध, र अदुवाको मीठो बास्ना।", "emotion": "excited", "intensity": 0.9, "n": 6},
+ {"tag": "excited_wah",       "text": "वाह! चुस्की चिया घर! इलामको ताजा पत्ती, घरकै दूध, अदुवाको मीठो बास्ना!", "emotion": "excited", "intensity": 0.9, "n": 6},
+ {"tag": "excited_split",     "text": "चुस्की चिया घर! ताजा इलामे पत्ती, घरकै दूध, अनि अदुवा!", "emotion": "excited", "intensity": 1.0, "n": 6},
+ {"tag": "excited_cfg3",      "text": "चुस्की चिया घर! इलामको ताजा पत्ती, घरकै दूध, र अदुवाको मीठो बास्ना।", "emotion": "excited", "intensity": 0.9, "n": 6, "tweak": {"cfg": 3.0}},
+ {"tag": "hook_base",         "text": "के? तपाईंले अझै हाम्रो चिया चाख्नुभएको छैन?", "emotion": "surprised", "n": 6},
+ {"tag": "hook_simple",       "text": "के? तपाईंले अझै हाम्रो चिया खानुभएको छैन?", "emotion": "surprised", "n": 6},
+ {"tag": "hook_oho",          "text": "ओहो! तपाईंले अझै हाम्रो चिया खानुभएको छैन?", "emotion": "surprised", "n": 6},
+ {"tag": "sad_slow_tempo",    "text": "तर अफिसको हतारमा, राम्रो चिया कहाँ पाउने होला?", "emotion": "sad", "intensity": 0.6, "n": 6, "tweak": {"bank_tempo": 0.85}},
+ {"tag": "story_tempo",       "text": "अनि एक दिन, लेकसाइडको कुनामा, एउटा सानो पसल खुल्यो।", "emotion": "story", "n": 6, "tweak": {"bank_tempo": 0.88}}
+]

@@ -1,0 +1,20 @@
+# Test brand for the Nepali voice lab (made up: no real business)
+name: चुस्की चिया घर
+handle: "@chuski.chiya.test"
+url: ""
+colors:
+  ink: "#1d140e"
+  paper: "#f6efe3"
+  accent: "#c2551e"
+  muted: "#8a7a6a"
+type:
+  display: "Tiro Devanagari Hindi"
+  display_em: "Tiro Devanagari Hindi:italic"
+  heavy: "Mukta:extrabold"
+  condensed: "Mukta:bold"
+  text: "Mukta"
+  text_strong: "Mukta:semibold"
+  mono: "IBM Plex Mono"
+look: film
+grain: 0.02
+captions: {style: pop}

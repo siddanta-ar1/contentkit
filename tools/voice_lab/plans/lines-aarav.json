@@ -1,0 +1,9 @@
+[
+ {"tag": "m_hook_surprised", "voice": "aarav", "text": "के? तपाईंले अझै हाम्रो चिया चाख्नुभएको छैन?", "emotion": "surprised", "n": 6},
+ {"tag": "m_hook_excited",   "voice": "aarav", "text": "के? तपाईंले अझै हाम्रो चिया चाख्नुभएको छैन?", "emotion": "excited", "intensity": 0.8, "n": 6},
+ {"tag": "m_prob_sad",       "voice": "aarav", "text": "तर अफिसको हतारमा, राम्रो चिया कहाँ पाउने होला?", "emotion": "sad", "intensity": 0.6, "n": 6},
+ {"tag": "m_prob_calm",      "voice": "aarav", "text": "तर अफिसको हतारमा, राम्रो चिया कहाँ पाउने होला?", "emotion": "calm", "n": 6},
+ {"tag": "m_prob_serious",   "voice": "aarav", "text": "तर अफिसको हतारमा, राम्रो चिया कहाँ पाउने होला?", "emotion": "serious", "intensity": 0.8, "n": 6},
+ {"tag": "m_cta_urgent",     "voice": "aarav", "text": "छिटो गर्नुहोस्, अफर यो शुक्रबारसम्म मात्र!", "emotion": "urgent", "intensity": 0.8, "n": 6},
+ {"tag": "m_cta_excited",    "voice": "aarav", "text": "छिटो गर्नुहोस्, अफर यो शुक्रबारसम्म मात्र!", "emotion": "excited", "intensity": 0.8, "n": 6}
+]

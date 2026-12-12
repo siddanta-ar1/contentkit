@@ -165,6 +165,16 @@ What still limits the voice is the reference: maya's bank pieces are model-made,
 about 0 when the bank was built and `story` / `inspiring` 0.35-0.40. Real emotional recordings from a consenting
 speaker (`contentkit tts --enroll`) are the next real gain.
 
+**Sad lines.** Measured with an acoustic sadness index (lower, narrower, slower, quieter, falling vs the same words
+read neutrally; `tools/voice_lab/sadx.py`), because neither judge hears Nepali sad:
+- Swar takes the feeling from the reference clip, not the words: sad sentences spoken from a calm or neutral clip
+  barely move. Sad intensity 1.0 is no sadder than 0.6.
+- Write sad lines as falling statements, not questions. "…कहाँ पाउने होला?" was heard as sad in 1-2 of 4 takes;
+  "हरेक बिहान अफिसको हतार, चिया नपिई नै निस्कनु पर्थ्यो।" in 4 of 4, at the same accuracy and naturalness.
+- The male voice cannot sound sad yet. aarav's announcer profile (pitch -3.4, tempo 0.74, deep EQ) costs about
+  1.6 naturalness points (SQUIM MOS 4.31 raw, 2.68 with the profile; every part of it costs on its own), and no
+  aarav reference clip is sad. A real sad reading from a consenting male speaker is the fix.
+
 ## For script writers (people and models)
 
 When a model writes a voiceover, ask for the direction in the same pass (lts-studio's writer prompt does):
