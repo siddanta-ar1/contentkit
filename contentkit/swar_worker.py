@@ -62,16 +62,33 @@ ALIASES = {"female": "maya", "woman": "maya", "f": "maya", "male": "aarav", "man
 
 # pitch: semitones on the reference; range: spread of the melody around its mean (1 = as recorded);
 # speed: F5 pace (>1 faster); pick: which preset piece to start from; cfg: how hard the model follows the text.
+# quality: voice quality on the reference, where pitch alone cannot carry the feeling (sad, angry, worried did
+# not move the emotion judge off "neutral" with pitch reshaping only):
+#   breath  0..1  more aperiodic energy: breathy (sad, worried)     press 0..1  less of it: pressed, tense (angry)
+#   tilt    dB per octave above 1 kHz: <0 darker, >0 brighter     fall  semitones of decline over the clip (sad)
+#   tremor  semitones of a 5.5 Hz pitch tremor (worry, a catch in the voice)   rough  semitones of jitter (anger)
+# tempo: the reference is time-stretched (pitch kept); F5 copies its articulation rate. Measured with emotion2vec+
+# on maya's pieces: sad = slow (0.72) + breathy/dark/falling -> heard as sad 0.98 (pitch and quality alone, at any
+# strength: neutral 1.00). Which piece matters as much: the "calmest" piece never sounded sad, so these styles try
+# every piece ("all"). Anger could not be reached from the flat presets at all (needs a real angry reference).
 STYLES = {
     "neutral":   {"pitch": 0.0,  "range": 1.00, "speed": 1.00, "pick": "typical", "cfg": 2.0},
     "warm":      {"pitch": -0.5, "range": 1.10, "speed": 0.95, "pick": "typical", "cfg": 2.0},
     "happy":     {"pitch": 1.5,  "range": 1.30, "speed": 1.06, "pick": "lively",  "cfg": 2.0},
     "excited":   {"pitch": 3.0,  "range": 1.55, "speed": 1.14, "pick": "lively",  "cfg": 2.0},
-    "sad":       {"pitch": -2.0, "range": 0.65, "speed": 0.86, "pick": "calm",    "cfg": 2.0},
+    "sad":       {"pitch": -2.0, "range": 0.65, "speed": 0.92, "pick": "all",     "cfg": 2.0, "tempo": 0.72,
+                  "quality": {"breath": 0.35, "tilt": -2.0, "fall": -2.5, "tremor": 0.12}},
     "calm":      {"pitch": -1.0, "range": 0.80, "speed": 0.92, "pick": "calm",    "cfg": 2.0},
     "serious":   {"pitch": -1.5, "range": 0.85, "speed": 0.97, "pick": "calm",    "cfg": 2.5},
     "story":     {"pitch": -0.5, "range": 1.35, "speed": 0.93, "pick": "lively",  "cfg": 2.0},
-    "urgent":    {"pitch": 1.0,  "range": 1.20, "speed": 1.18, "pick": "lively",  "cfg": 2.5},
+    "urgent":    {"pitch": 1.5,  "range": 1.25, "speed": 1.10, "pick": "all",     "cfg": 2.5, "tempo": 1.15,
+                  "quality": {"press": 0.25, "tilt": 1.5, "tremor": 0.12}},
+    "surprised": {"pitch": 2.5,  "range": 1.60, "speed": 1.02, "pick": "lively",  "cfg": 2.0},
+    "angry":     {"pitch": -1.0, "range": 1.30, "speed": 1.05, "pick": "all",     "cfg": 2.5, "tempo": 1.05,
+                  "quality": {"press": 0.6, "tilt": 3.0, "rough": 0.6}},
+    "worried":   {"pitch": 1.0,  "range": 0.80, "speed": 1.00, "pick": "all",     "cfg": 2.0, "tempo": 0.85,
+                  "quality": {"breath": 0.25, "tremor": 0.35, "tilt": -0.5}},
+    "inspiring": {"pitch": 0.5,  "range": 1.30, "speed": 0.94, "pick": "lively",  "cfg": 2.0},
 }
 PITCH_WORDS = {"very-low": -5.0, "low": -2.5, "mid": 0.0, "normal": 0.0, "high": 2.5, "very-high": 5.0}
 NFE, TRIM, SWAY, SHAPER = 32, True, -1.0, "world"   # tuned in research/NEPALI_TTS_RESEARCH.md
@@ -100,7 +117,7 @@ def sentences(text):
     rushed and off-voice)."""
     out = []
     for pi, para in enumerate(p for p in text.split("\n") if p.strip()):
-        parts = [s.strip() for s in re.findall(r"[^।?!.]+[।?!.]*", para) if s.strip(" ।?!.")]
+        parts = [s.strip() for s in re.findall(r"(?:[^।?!.]|\.(?=[^\s.]))+[।?!.]*", para) if s.strip(" ।?!.")]
         i = 0
         while i < len(parts) - 1:
             if len(re.sub(r"\W", "", parts[i])) < 12:
@@ -243,6 +260,8 @@ def preset(v):
 
 def pick_pieces(pieces, how, n=2):
     """Two pieces for the style: liveliest (widest melody), calmest (narrowest) or most typical (median)."""
+    if how == "all":
+        return list(pieces)
     if how == "lively":
         order = sorted(pieces, key=lambda p: -p["spread"])
     elif how == "calm":
@@ -259,16 +278,18 @@ TONES = {   # EQ on the reference: F5 copies the prompt's spectrum, so the model
 }
 
 
-def shape_prompt(piece, voice, shift, spread, shaper="world", tone=None, tempo=1.0):
+def shape_prompt(piece, voice, shift, spread, shaper="world", tone=None, tempo=1.0, quality=None):
     """The reference piece with its melody re-drawn: mean moved `shift` semitones, spread around the (log) mean
     multiplied by `spread`, timbre (spectral envelope) kept.
       world      - WORLD analysis/resynthesis does both at once.
       rubberband - spread (if any) with WORLD, then the mean shift with Rubber Band's formant-preserving shifter.
     Cached per (piece, shift, spread, shaper)."""
-    if abs(shift) < 0.05 and abs(spread - 1) < 0.02 and not tone and abs(tempo - 1) < 0.01:
+    q = {k: round(float(v), 2) for k, v in (quality or {}).items() if abs(float(v)) >= 0.01}
+    if abs(shift) < 0.05 and abs(spread - 1) < 0.02 and not tone and abs(tempo - 1) < 0.01 and not q:
         return piece["wav"]
+    qk = "".join(f"_{k[0]}{v:g}" for k, v in sorted(q.items()))
     out = CACHE / voice / (f"{Path(piece['wav']).stem}_{shaper}_p{shift:+.1f}_r{spread:.2f}{'_' + tone if tone else ''}"
-                           f"{f'_t{tempo:.2f}' if abs(tempo - 1) >= 0.01 else ''}.wav")
+                           f"{f'_t{tempo:.2f}' if abs(tempo - 1) >= 0.01 else ''}{qk}.wav")
     if out.exists():
         return str(out)
     import librosa
@@ -277,8 +298,8 @@ def shape_prompt(piece, voice, shift, spread, shaper="world", tone=None, tempo=1
     out.parent.mkdir(parents=True, exist_ok=True)
     x, _ = librosa.load(piece["wav"], sr=SR)
     world_shift = shift if shaper == "world" else 0.0
-    if abs(spread - 1) >= 0.02 or abs(world_shift) >= 0.05:
-        x = _world(x, world_shift, spread)
+    if abs(spread - 1) >= 0.02 or abs(world_shift) >= 0.05 or q:
+        x = _world(x, world_shift, spread, q)
     if shaper == "rubberband" and abs(shift) >= 0.05:
         import subprocess
         tmp = out.with_suffix(".in.wav")
@@ -298,9 +319,10 @@ def shape_prompt(piece, voice, shift, spread, shaper="world", tone=None, tempo=1
     return str(out)
 
 
-def _world(x, shift, spread):
+def _world(x, shift, spread, q=None):
     import numpy as np
     import pyworld as pw
+    q = q or {}
     x = x.astype(np.float64)
     f0, t = pw.harvest(x, SR, f0_floor=60, f0_ceil=700, frame_period=5.0)
     sp = pw.cheaptrick(x, f0, t, SR)
@@ -309,8 +331,26 @@ def _world(x, shift, spread):
     lf = np.log(f0[v])
     centre = np.median(lf)
     f0n = f0.copy()
-    f0n[v] = np.exp(centre + (lf - centre) * spread + shift * np.log(2) / 12)
-    y = pw.synthesize(f0n, sp, ap, SR, 5.0)
+    st = (lf - centre) * spread + shift * np.log(2) / 12
+    if q.get("fall"):           # a declining line across the clip (the voice sinks as it goes)
+        st = st + q["fall"] * np.log(2) / 12 * (np.linspace(-0.5, 0.5, len(t))[v])
+    if q.get("tremor"):         # a 5.5 Hz tremor: the catch of worry or grief
+        st = st + q["tremor"] * np.log(2) / 12 * np.sin(2 * np.pi * 5.5 * t[v])
+    f0n[v] = np.exp(centre + st)
+    freqs = np.linspace(0, SR / 2, sp.shape[1])
+    if q.get("tilt"):           # spectral tilt above 1 kHz (sp is power: dB/10)
+        oct_ = np.log2(np.maximum(freqs, 1000) / 1000)
+        sp = sp * (10 ** (q["tilt"] * oct_ / 10))[None, :]
+    if q.get("breath"):         # more aperiodicity, most of it above 1.5 kHz: breathy
+        w = q["breath"] * np.clip((freqs - 500) / 2500, 0.2, 1.0)[None, :]
+        ap = 1 - (1 - ap) * (1 - w)
+    if q.get("rough"):          # jitter: fast random pitch wobble, the harsh edge of anger
+        rng = np.random.default_rng(0)
+        jit = np.convolve(rng.standard_normal(len(t)), np.ones(3) / 3, "same")
+        f0n[v] = f0n[v] * 2 ** (q["rough"] * jit[v] / 12)
+    if q.get("press"):          # less aperiodicity: pressed, tense phonation
+        ap = ap * (1 - q["press"])
+    y = pw.synthesize(f0n, np.ascontiguousarray(sp), np.ascontiguousarray(np.clip(ap, 0.0, 1.0)), SR, 5.0)
     return y / max(1e-6, np.abs(y).max()) * min(0.95, np.abs(x).max() * 1.05)
 
 
@@ -342,7 +382,7 @@ def settings(job):
     s["range"] *= prof.get("range", 1.0)
     s["speed"] *= prof.get("speed", 1.0)
     s["tone"] = prof.get("tone")
-    s["tempo"] = prof.get("tempo", 1.0)
+    s["tempo"] = max(0.62, min(1.3, prof.get("tempo", 1.0) * STYLES[style].get("tempo", 1.0)))
     s["pause"] = prof.get("pause", 1.0)
     pitch = job.get("pitch", 0)
     pitch = PITCH_WORDS[pitch] if isinstance(pitch, str) and pitch in PITCH_WORDS else float(pitch or 0)
@@ -355,6 +395,9 @@ def settings(job):
     if job.get("tempo") is not None:
         s["tempo"] = float(job["tempo"])
     s["speed"] *= float(job.get("speed") or 1.0)
+    s["quality"] = dict(STYLES[style].get("quality") or {})
+    if job.get("quality"):
+        s["quality"].update(job["quality"])
     s["style"] = style
     s["nfe"] = int(job.get("nfe") or os.environ.get("CONTENTKIT_NFE") or NFE)
     s["trim"] = bool(job.get("trim", TRIM))
@@ -363,9 +406,9 @@ def settings(job):
     return s
 
 
-def say_sentence(text, voice, s, takes, work, seed0=0, piece=None):
-    """Best of `takes` candidates for one sentence -> (wav path, info). `piece`: the one reference piece used for the
-    whole script, so voice, room and pace never change between sentences."""
+def takes_for(text, voice, s, takes, work, piece=None, seed0=0):
+    """`takes` candidate readings of one sentence, each read back and scored for accuracy:
+    [{file, err, heard, piece, cfg, seed, ref}]. Stops early once two takes read back perfectly."""
     _swar_path()
     import soundfile as sf
     from clone import cross_script_speed, set_pace, speed_for, to_model_text
@@ -377,7 +420,9 @@ def say_sentence(text, voice, s, takes, work, seed0=0, piece=None):
     model = f5(english)
     cands = []
     for i, (pc, cfg, seed) in enumerate(plan):
-        ref = shape_prompt(pc, voice, s["pitch"], s["range"], s["shaper"], s.get("tone"), s.get("tempo", 1.0))
+        # a bank piece already sounds like its emotion: it is only reshaped for an explicit pitch / intensity
+        ref = shape_prompt(pc, voice, s["pitch"], s["range"], s["shaper"], None if pc.get("bank") else s.get("tone"),
+                           1.0 if pc.get("bank") else s.get("tempo", 1.0), s.get("quality"))
         rt = normalize(pc["text"])
         if english:
             from frontend.english_fix import fix_english
@@ -404,18 +449,33 @@ def say_sentence(text, voice, s, takes, work, seed0=0, piece=None):
         err = word_err(text, h) if english else char_err(normalize(text), h)
         cands.append({"file": str(p), "err": err, "heard": h, "piece": Path(pc["wav"]).stem, "cfg": cfg, "seed": seed,
                       "ref": ref})
-        if err == 0 and i >= 1:
+        if err == 0 and sum(c["err"] == 0 for c in cands) >= 2:
             break
+    return cands
+
+
+def say_sentence(text, voice, s, takes, work, seed0=0, piece=None, emotion=None, base=None):
+    """Best of `takes` candidates for one sentence -> (take, number of takes). Accuracy first: only takes within
+    3 points of the best read-back compete. Among them, with `emotion` and the emotion judge installed, the take
+    that sounds most like the emotion wins; otherwise the one whose melody spread is closest to the style's."""
+    cands = takes_for(text, voice, s, takes, work, piece=piece, seed0=seed0)
     if not cands:
         raise RuntimeError(f"every take came out silent: {text!r}")
     floor = min(c["err"] for c in cands)
     good = [c for c in cands if c["err"] <= floor + 0.03]
-    if len(good) > 1:   # among equally accurate takes, the one whose melody spread is closest to the style's
-        spreads = sorted(p["spread"] for p in preset(voice))
-        target = spreads[len(spreads) // 2] * s["range"]
-        for c in good:
-            c["spread"] = f0_stats(c["file"])[1]
-        good.sort(key=lambda c: abs(c["spread"] - target))
+    if len(good) > 1:
+        import swar_emotion as E
+        if emotion and E.judge_ready():
+            for c in good:
+                c["emo_score"], info = E.score(c["file"], emotion, base)
+                c.update(info)
+            good.sort(key=lambda c: -c["emo_score"])
+        else:
+            spreads = sorted(p["spread"] for p in preset(voice))
+            target = spreads[len(spreads) // 2] * s["range"]
+            for c in good:
+                c["spread"] = f0_stats(c["file"])[1]
+            good.sort(key=lambda c: abs(c["spread"] - target))
     return good[0], len(cands)
 
 
@@ -440,49 +500,197 @@ def fade(w, sr, ms=12):
     return w
 
 
+def segment_settings(job, voice, seg, bank_piece):
+    """Voice settings for one directed segment. From a bank piece, the emotion is already in the reference: only
+    intensity (more or less than the bank's own reading), an explicit pitch and the pace move it. Without a bank,
+    the old way: the style's reshaping of the preset piece, scaled by intensity."""
+    emo, k = seg["emotion"], float(seg.get("intensity") or 1.0)
+    style = emo if emo in STYLES else "neutral"
+    st = STYLES[style]
+    s = settings({**job, "style": style})
+    if bank_piece:
+        pitch = job.get("pitch", 0)
+        pitch = PITCH_WORDS[pitch] if isinstance(pitch, str) and pitch in PITCH_WORDS else float(pitch or 0)
+        s.update({"pitch": max(-MAX_SHIFT, min(MAX_SHIFT, pitch + st["pitch"] * (k - 1))),
+                  "range": max(MIN_RANGE, min(MAX_RANGE, 1 + (st["range"] - 1) * (k - 1))),
+                  "speed": float(job.get("speed") or 1.0) * (1 + (st["speed"] - 1) * (k - 1)),
+                  "tone": None, "tempo": 1.0,
+                  "quality": {q: v * (k - 1) for q, v in (st.get("quality") or {}).items() if k > 1}})
+    elif abs(k - 1) > 0.01:
+        s["pitch"] = max(-MAX_SHIFT, min(MAX_SHIFT, s["pitch"] + st["pitch"] * (k - 1)))
+        s["range"] = max(MIN_RANGE, min(MAX_RANGE, s["range"] * (1 + (st["range"] - 1) * (k - 1))))
+        s["speed"] *= 1 + (st["speed"] - 1) * (k - 1)
+        s["quality"] = {q: v * k for q, v in s.get("quality", {}).items()}
+    s["speed"] *= float(seg.get("pace") or 1.0)
+    s["emotion"] = emo
+    return s
+
+
+def word_spans(path):
+    """[(start s, end s)] of the words Kriti hears in `path` (CTC frames; a word starts at a '▁' piece)."""
+    import librosa
+    import numpy as np
+    k = kriti()
+    w = librosa.load(str(path), sr=16000)[0]
+    f = k.features(w)
+    lp = k.s.run(None, {"audio_signal": f[None], "length": np.array([f.shape[1]], np.int64)})[0][0][:, k.cols]
+    ids = lp.argmax(-1)
+    step = len(w) / 16000 / max(1, len(ids))
+    spans, prev = [], None
+    for t, i in enumerate(ids):
+        if i != len(k.pieces) and i != prev:
+            piece = k.pieces[i]
+            if piece.startswith("▁") or not spans:
+                spans.append([t * step, (t + 1) * step])
+            else:
+                spans[-1][1] = (t + 1) * step
+        elif i != len(k.pieces) and spans:
+            spans[-1][1] = (t + 1) * step
+        prev = i
+    return [(a, b + 0.04) for a, b in spans]
+
+
+def emphasise(w, sr, take_file, text, words, room):
+    """Lift each emphasised word: a short breath of room tone before it and +3 dB on the word with soft edges.
+    The word is found by its position in the sentence, mapped onto the words Kriti hears."""
+    import numpy as np
+    if not words:
+        return w
+    try:
+        spans = word_spans(take_file)
+    except Exception as e:                 # emphasis is a nicety: never lose the line over it
+        log(f"  emphasis skipped: {e}")
+        return w
+    toks = [re.sub(r"[^\wऀ-ॿ]", "", t) for t in text.split()]
+    toks = [t for t in toks if t]
+    if not spans or not toks:
+        return w
+    out_cuts = []
+    for word in words:
+        first = re.sub(r"[^\wऀ-ॿ]", "", word.split()[0])
+        idx = next((i for i, t in enumerate(toks) if t == first), None)
+        if idx is None:
+            continue
+        n = len(word.split())
+        j0 = min(len(spans) - 1, round(idx * len(spans) / len(toks)))
+        j1 = min(len(spans) - 1, round((idx + n - 1) * len(spans) / len(toks)))
+        out_cuts.append((spans[j0][0], spans[j1][1]))
+    if not out_cuts:
+        return w
+    w = w.copy()
+    gain = np.ones(len(w), np.float32)
+    for a, b in out_cuts:
+        ia, ib = int(a * sr), min(len(w), int(b * sr))
+        ramp = int(0.03 * sr)
+        g = np.full(max(0, ib - ia), 10 ** (3 / 20), np.float32)
+        if len(g) > 2 * ramp:
+            g[:ramp] = np.linspace(1, g[ramp], ramp)
+            g[-ramp:] = np.linspace(g[-ramp - 1], 1, ramp)
+        gain[ia:ib] = np.maximum(gain[ia:ib], g)
+    w = w * gain
+    # the breath before the word (only when it is not the first word: a pause there is just a late start)
+    for a, _ in sorted(out_cuts, reverse=True):
+        ia = int(a * sr)
+        if a > 0.25:
+            w = np.concatenate([w[:ia], room[: int(0.09 * sr)], w[ia:]])
+    return w
+
+
+def level(w, sr, db):
+    """Scale `w` so its speech (frames above the quiet floor) sits at `db` dBFS RMS."""
+    import numpy as np
+    n = int(0.02 * sr)
+    fr = w[: len(w) // n * n].reshape(-1, n)
+    e = np.sqrt((fr ** 2).mean(1) + 1e-12)
+    act = e[e > max(1e-4, np.percentile(e, 35))]
+    if not len(act):
+        return w
+    return w * (10 ** (db / 20) / float(np.sqrt((act ** 2).mean())))
+
+
+SPEECH_DB = -20.0
+
+
 def run(job):
+    """Say a script. The text may carry direction (contentkit/script_direction.py): [emotion intensity pace],
+    *emphasis*, ... beats and (pause N). Each segment is spoken from the voice's emotion-bank piece for its
+    emotion (swar_emotion.py) when the bank has one, else from the preset piece reshaped for the style."""
     import numpy as np
     import soundfile as sf
+    import script_direction as D
+    import swar_emotion as E
     t0 = time.time()
     voice = voice_name(job.get("voice"))
-    s = settings(job)
+    style = (job.get("style") or "neutral").lower()
+    if style not in STYLES and not D.emotion_of(style):
+        raise SystemExit(f"unknown style {style!r}: use {', '.join(D.EMOTIONS)}")
     takes = int(job.get("takes") or 4)
     out = Path(job["out"])
     out.parent.mkdir(parents=True, exist_ok=True)
-    parts = sentences(job["text"])
-    if not parts:
+    text = job["text"]
+    if job.get("direct", "auto") == "auto" and os.environ.get("CONTENTKIT_AUTO_DIRECT", "1") != "0":
+        text = D.auto_direct(text, D.emotion_of(style) or "neutral")     # untagged scripts get an emotional arc
+    segs = D.parse(text, emotion=D.emotion_of(style) or "neutral")
+    if not segs:
         raise SystemExit("nothing to say")
+    use_bank = job.get("bank", True) and os.environ.get("CONTENTKIT_VOICE_BANK", "1") != "0"
+    bank_all = E.bank(voice) if use_bank else {}
+    base = bank_all.get("_base")
+    # without a bank, one preset piece for the whole script, so voice, room and pace never change between lines
+    s0 = settings({**job, "style": style if style in STYLES else "neutral"})
     pieces = preset(voice)
-    piece = next((p for p in pieces if Path(p["wav"]).stem == job.get("piece")), None) or pick_pieces(pieces, s["pick"], 1)[0]
+    piece0 = next((p for p in pieces if Path(p["wav"]).stem == job.get("piece")), None) or pick_pieces(pieces, s0["pick"], 1)[0]
     rng = np.random.default_rng(int(job.get("seed", 0)) + len(job["text"]))
-    audio, rows, ref = [], [], piece["wav"]
+    audio, rows, ref = [], [], piece0["wav"]
+    if text != job["text"]:
+        log("  direction: " + " | ".join(f"{g['emotion']} {g['intensity']:g}" for g in segs))
     with tempfile.TemporaryDirectory(dir=str(CACHE)) as tmp:
         made = {}
         # Nepali sentences first, then English: the model swaps weights at most once per script
-        for k in sorted(range(len(parts)), key=lambda i: is_english(parts[i][1])):
+        for k in sorted(range(len(segs)), key=lambda i: is_english(segs[i]["text"])):
+            seg = segs[k]
+            bp = E.bank_piece(voice, seg["emotion"]) if use_bank else None
+            s = segment_settings(job, voice, seg, bp)
             work = Path(tmp) / f"s{k:03d}"
             work.mkdir()
-            made[k] = say_sentence(parts[k][1], voice, s, takes, work, seed0=int(job.get("seed", 0)), piece=piece)
-        for k, (pi, sent) in enumerate(parts):
-            best, n = made[k]
+            made[k] = (say_sentence(seg["text"], voice, s, takes, work, seed0=int(job.get("seed", 0)),
+                                    piece=bp or piece0, emotion=seg["emotion"], base=base), s, bool(bp))
+        for k, seg in enumerate(segs):
+            (best, n), s, from_bank = made[k]
             ref = best["ref"]
             w, sr = sf.read(best["file"], dtype="float32")
             if w.ndim > 1:
                 w = w.mean(1)
+            emo = E.EMOTIONS[seg["emotion"]]
+            gain = emo["gain"] * float(seg.get("intensity") or 1.0)
+            w = level(w, sr, SPEECH_DB + gain)
+            w = emphasise(w, sr, best["file"], seg["text"], seg["emphasis"], room_tone(ref, 0.2))
             audio.append(fade(w, sr))
-            if k < len(parts) - 1:
-                audio.append(room_tone(ref, s.get("pause", 1.0) * pause_after(sent, parts[k + 1][0] != pi, rng)))
-            rows.append({"text": sent, "heard": best["heard"], "err": round(best["err"], 3), "takes": n,
-                         "piece": best["piece"]})
-            log(f"  [{k + 1}/{len(parts)}] err {100 * best['err']:.0f}% of {n} takes: {sent[:60]}")
+            if k < len(segs) - 1:
+                if seg["pause"] is not None:
+                    gap = seg["pause"]
+                else:
+                    gap = s0.get("pause", 1.0) * emo["pause"] * pause_after(seg["text"], segs[k + 1]["para"] != seg["para"], rng)
+                audio.append(room_tone(ref, gap))
+            rows.append({"text": seg["text"], "emotion": seg["emotion"], "intensity": seg["intensity"],
+                         "bank": from_bank, "heard": best["heard"], "err": round(best["err"], 3), "takes": n,
+                         "piece": best["piece"], **({"sounds": best["heard_as"], "emotion_score": round(best["emo_score"], 2)}
+                                                    if "emo_score" in best else {})})
+            log(f"  [{k + 1}/{len(segs)}] {seg['emotion']}{'' if from_bank else ' (no bank)'} err {100 * best['err']:.0f}%"
+                f"{' sounds ' + best['heard_as'] if 'heard_as' in best else ''} of {n} takes: {seg['text'][:50]}")
     lead = room_tone(ref, 0.12)
     y = np.concatenate([lead, *audio, room_tone(ref, 0.25)])
+    peak = float(np.abs(y).max())
+    if peak > 0.97:
+        y = y * (0.97 / peak)
     sf.write(str(out), y, sr)
     hz, spread = f0_stats(out)
-    return {"file": str(out), "voice": voice, "gender": all_voices()[voice], **{k: s[k] for k in ("style", "pitch", "range")},
-            "speed": round(s["speed"], 3), "seconds": round(len(y) / sr, 2), "pitch_hz": round(hz, 1),
-            "melody_st": round(spread, 2), "error": round(float(np.mean([r["err"] for r in rows])), 3),
-            "piece": Path(piece["wav"]).stem, "sentences": rows, "took": round(time.time() - t0, 1)}
+    return {"file": str(out), "voice": voice, "gender": all_voices()[voice], "style": style,
+            "pitch": s0["pitch"], "range": s0["range"], "speed": round(s0["speed"], 3), "seconds": round(len(y) / sr, 2),
+            "pitch_hz": round(hz, 1), "melody_st": round(spread, 2),
+            "error": round(float(np.mean([r["err"] for r in rows])), 3),
+            "emotions": sorted({r["emotion"] for r in rows}), "bank": any(r["bank"] for r in rows),
+            "piece": Path(piece0["wav"]).stem, "sentences": rows, "took": round(time.time() - t0, 1)}
 
 
 

@@ -254,7 +254,21 @@ def cmd_brand(a):
 
 
 def cmd_tts(a):
-    from .voice import demo, enroll_voice, setup_nepali, synthesize
+    from .voice import build_banks, check_script, demo, enroll_voice, setup_nepali, synthesize
+    if a.bank:
+        build_banks(a.bank, a.only.split(",") if a.only else None, a.force)
+        return
+    if a.check:
+        text = Path(a.check[1:]).read_text() if a.check.startswith("@") else a.check
+        segs, warns = check_script(text, a.style)
+        for s in segs:
+            mark = f"{s['emotion']}" + (f" {s['intensity']:g}" if s["intensity"] != 1 else "") + \
+                (f" x{s['pace']:g}" if s["pace"] != 1 else "")
+            print(f"[{mark:<14}] {s['text']}" + (f"   *{', '.join(s['emphasis'])}*" if s["emphasis"] else "") +
+                  (f"   (pause {s['pause']:g})" if s["pause"] is not None else ""))
+        for w in warns:
+            print("warning:", w)
+        return
     if a.enroll:
         if not a.recording:
             raise SystemExit("give the recordings: --enroll NAME --recording a.wav [--recording b.m4a] --gender male")
@@ -777,7 +791,8 @@ def main(argv=None):
     s.add_argument("-o", "--output", default="voice.wav")
     s.add_argument("--engine", default="auto", choices=["auto", "nepali", "piper", "espeak"])
     s.add_argument("--voice", help="maya (female) / aarav (male) for Nepali + English, or a piper .onnx")
-    s.add_argument("--style", default="neutral", help="neutral warm happy excited sad calm serious story urgent")
+    s.add_argument("--style", default="neutral", help="the script's default emotion: neutral warm happy excited sad "
+                   "calm serious story urgent surprised angry worried inspiring; lines can change it with [emotion] tags")
     s.add_argument("--pitch", default="0", help="semitones (-7..7) or very-low / low / mid / high / very-high")
     s.add_argument("--takes", type=int, help="candidates per sentence; the most accurately read wins (default 4)")
     s.add_argument("--speed", type=float, default=1.0)
@@ -786,6 +801,11 @@ def main(argv=None):
     s.add_argument("--enroll", metavar="NAME", help="make a voice from real recordings of one consenting speaker")
     s.add_argument("--recording", action="append", help="with --enroll: a recording (repeat for more), 20-60 s in all")
     s.add_argument("--gender", default="voice", help="with --enroll: female / male")
+    s.add_argument("--bank", nargs="+", metavar="VOICE", help="build the emotion reference banks (maya aarav)")
+    s.add_argument("--only", help="with --bank: only these emotions (comma-separated)")
+    s.add_argument("--force", action="store_true", help="with --bank: rebuild finished emotions too")
+    s.add_argument("--check", metavar="TEXT", help="show how a directed script will be spoken (or @file.txt), "
+                   "with warnings")
 
     s = cmd("captions", cmd_captions, "burn styled word-by-word captions onto a video (+ optional SRT)")
     s.add_argument("input")

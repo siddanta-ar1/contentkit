@@ -25,11 +25,13 @@ TTS_ENV = Path(os.environ.get("CONTENTKIT_TTS_ENV", HOME / "tts-venv"))
 SWAR_DIR = Path(os.environ.get("CONTENTKIT_SWAR", HOME / "voices" / "swar"))
 WORKER = Path(__file__).with_name("swar_worker.py")
 NEPALI_VOICES = {"maya", "aarav", "aarav-plain", "female", "male", "woman", "man", "f", "m"}
-STYLES = ("neutral", "warm", "happy", "excited", "sad", "calm", "serious", "story", "urgent")
+STYLES = ("neutral", "warm", "happy", "excited", "sad", "calm", "serious", "story", "urgent", "surprised", "angry",
+          "worried", "inspiring")
+EMOTION_WORKER = Path(__file__).with_name("swar_emotion.py")
 SWAR_REPO = "https://huggingface.co/Aarjan/swar/resolve/main/"
 SWAR_FILES = ("podvoices_ema.pt", "swar_v6_ema.pt", "vocab.txt", "kriti_onnx/kriti_ctc.onnx",
               "kriti_onnx/kriti_melfb.npy", "kriti_onnx/kriti_ne_vocab.json")
-TTS_PACKAGES = ("f5-tts", "soundfile", "pyworld", "setuptools<81", "onnxruntime", "faster-whisper")
+TTS_PACKAGES = ("f5-tts", "soundfile", "pyworld", "setuptools<81", "onnxruntime", "faster-whisper", "funasr")
 
 
 def _piper_cmd():
@@ -113,6 +115,33 @@ def enroll_voice(name, files, gender="voice", texts=None, log=print):
     return r
 
 
+def build_banks(voices, only=None, force=False, log=print):
+    """Build the emotion reference banks (swar_emotion.py) for `voices`: each emotion's reference is chosen by an
+    emotion judge from many takes, so lines are spoken from a reference that already sounds like that feeling.
+    About an hour per voice on an M1 Pro; resumable (finished emotions are kept unless force)."""
+    py = _tts_python()
+    if not nepali_ready():
+        raise SystemExit("Nepali voices are not set up: run `contentkit tts --setup` once (about 3.5 GB).")
+    args = [str(py), str(EMOTION_WORKER), *voices] + ([f"--only={','.join(only)}"] if only else []) + \
+        (["--force"] if force else [])
+    p = subprocess.Popen(args, stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True,
+                         env={**os.environ, "CONTENTKIT_SWAR": str(SWAR_DIR), "PYTHONWARNINGS": "ignore",
+                              "TOKENIZERS_PARALLELISM": "false"})
+    for line in p.stderr:
+        if "/" in line.split(":")[0] and line.split("/")[0] in voices:
+            log(line.rstrip())
+    out = p.stdout.read()
+    if p.wait():
+        raise SystemExit(f"bank build failed (exit {p.returncode}); it resumes where it stopped when re-run")
+    return [json.loads(line[7:]) for line in out.splitlines() if line.startswith("RESULT ")]
+
+
+def check_script(text, style="neutral"):
+    """Direction warnings for a voice script (contentkit/script_direction.py), plus each segment as it will be said."""
+    from .script_direction import check, parse
+    return parse(text, style), check(text, style)
+
+
 def setup_nepali(log=print):
     """Make the TTS env (torch + f5-tts + pyworld + onnxruntime + faster-whisper) and download Swar's weights,
     voices, text front end and Nepali read-back recogniser. Safe to re-run: finished files are kept."""
@@ -154,8 +183,19 @@ DEMO_STYLE_LINES = {
     "story": "धेरै पहिले, हिमालको काखमा एउटा सानो गाउँ थियो।",
     "urgent": "छिटो गर्नुहोस्, यो अफर आज राति बाह्र बजेसम्म मात्र छ!",
     "warm": "तपाईंहरूको माया र साथका लागि हार्दिक धन्यवाद।",
+    "surprised": "के? साँच्चै? यति सस्तोमा? मैले त पत्याउनै सकिनँ!",
+    "angry": "कति पटक भन्नु पर्छ? यस्तो लापरबाही अब सहिँदैन!",
+    "worried": "उसले अझै फोन उठाएको छैन, केही भयो कि जस्तो लाग्दैछ।",
+    "inspiring": "सानो सुरुवात नै ठूलो सफलताको पहिलो पाइला हो, आज नै सुरु गरौँ।",
     "neutral": DEMO_LINES["ne"],
 }
+# one directed script that moves through feelings: the test that a voice can follow an emotional arc
+DEMO_ARC = """[story] धेरै पहिले, पोखराको एउटा सानो गल्लीमा, रमेश दाइको चिया पसल थियो।
+[worried] तर एक वर्ष, ग्राहक घट्दै गए... पसल बन्द हुने डर थियो।
+[sad 0.8 slow] उनी हरेक साँझ खाली कुर्सी हेरेर बस्थे।
+[surprised] अनि एक दिन? एउटा सानो भिडियोले सबै कुरा *बदलिदियो*!
+[excited] आज उनको पसलमा लाइन लाग्छ, बिहानदेखि बेलुकासम्म!
+[inspiring] तपाईंको कथा पनि यस्तै हुन सक्छ। आजै सुरु गर्नुहोस्।"""
 
 
 def demo_jobs(out_dir, takes=2):
@@ -171,6 +211,7 @@ def demo_jobs(out_dir, takes=2):
                          "pitch": pitch, "takes": takes})
         for lang in ("en", "mix"):
             jobs.append({"text": DEMO_LINES[lang], "out": str(out / f"{v}_{lang}.wav"), "voice": v, "takes": takes})
+        jobs.append({"text": DEMO_ARC, "out": str(out / f"{v}_arc.wav"), "voice": v, "takes": takes})
     return jobs
 
 

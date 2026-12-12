@@ -660,10 +660,19 @@ contentkit master mix.wav [--lufs -14] [--tp -1]           # two-pass loudness m
 contentkit tts "Text" -o vo.wav
 contentkit tts --setup                                     # Nepali + English voices (Swar, one time, ~3.5 GB)
 contentkit tts "नमस्ते, आज नयाँ offer छ!" --voice aarav --style happy --pitch low -o vo.wav
-contentkit tts --demo out/voices                           # audition set: both voices x styles x pitches
+contentkit tts --demo out/voices                           # audition set: both voices x styles x pitches + an arc
+contentkit tts --bank maya aarav                           # emotion reference banks (one time, ~1 h per voice)
+contentkit tts --check @script.txt                         # how a directed script will be spoken, with warnings
+contentkit tts @script.txt --voice maya -o vo.wav          # [warm] ... [excited 1.3] *word* ... (pause 0.8)
 contentkit sfx init | list | play whoosh | add laugh.wav --source URL --license CC0
 ```
 
+- **Emotional voices** (Swar maya / aarav): each line is spoken from that voice's *emotion bank* reference
+  for the line's emotion (13 emotions, each chosen by the emotion2vec+ judge from dozens of takes), the best of
+  several takes by read-back accuracy and then by how much it sounds like the emotion; per-emotion loudness and
+  pauses; `*emphasis*`. Scripts carry direction inline (`[sad 0.7 slow]`, `...`, `(pause 1)`); untagged scripts
+  get an automatic arc from their punctuation and cue words. How to write for it:
+  [docs/emotional-voice-scripts.md](docs/emotional-voice-scripts.md).
 - **Voice chain**: high-pass 80 Hz → spectral denoise → −2 dB @ 250 Hz (mud) → +2.5 dB @
   3.5 kHz (presence) → de-esser → 3:1 compression → limiter.
 - **Jump cuts**: silence detection with padding so words aren't clipped, 12 ms fades at every

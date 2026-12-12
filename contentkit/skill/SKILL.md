@@ -233,6 +233,7 @@ A carousel is a recipe with `slides:` (each slide picks a `layout`). Always look
 | Edit a talking clip by editing its transcript | `contentkit textcut take.mp4` -> delete lines in `take.transcript.txt` -> `contentkit textcut take.mp4 --apply --fillers --srt` |
 | Just drop um / uh and long pauses | `contentkit textcut take.mp4 --fillers` |
 | Clean a voice recording | `contentkit clean take.wav --master` |
+| Nepali/English voiceover with feeling | write per-line direction (`[warm]`, `[excited 1.3]`, `*word*`, `...`) per `docs/emotional-voice-scripts.md`, `contentkit tts --check @s.txt`, then `contentkit tts @s.txt --voice maya` |
 | Captions on any video | `contentkit captions video.mp4 --style pop --srt` |
 | Check platform UI overlap | `contentkit safezone frame.jpg` |
 | Preview colour looks | `contentkit looks --preview photo.jpg` |

@@ -37,9 +37,12 @@ def test_styles_and_pitch_combine_and_clamp():
     s = W.settings({"style": "excited", "pitch": "very-high"})
     assert s["pitch"] == W.MAX_SHIFT and s["range"] > 1.3 and s["speed"] > 1.1
     s = W.settings({"style": "sad", "pitch": -1, "speed": 1.1})
-    assert s["pitch"] == -3.0 and s["range"] < 1 and s["speed"] == pytest.approx(0.86 * 1.1)
+    assert s["pitch"] == -3.0 and s["range"] < 1 and s["speed"] == pytest.approx(W.STYLES["sad"]["speed"] * 1.1)
+    assert s["tempo"] == pytest.approx(0.72) and s["quality"]["breath"] > 0      # sad: a slow, breathy reference
+    assert W.settings({"voice": "aarav", "style": "sad"})["tempo"] >= 0.62           # profile x style, clamped
     assert W.settings({}) == {**W.STYLES["neutral"], "style": "neutral", "nfe": W.NFE, "trim": W.TRIM,
-                              "sway": W.SWAY, "shaper": W.SHAPER, "tone": None, "tempo": 1.0, "pause": 1.0}
+                              "sway": W.SWAY, "shaper": W.SHAPER, "tone": None, "tempo": 1.0, "pause": 1.0,
+                              "quality": {}}
     assert W.settings({"nfe": 64, "trim": False, "shaper": "rubberband"})["nfe"] == 64
     assert set(voice.STYLES) == set(W.STYLES)
     with pytest.raises(SystemExit):

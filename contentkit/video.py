@@ -21,6 +21,7 @@ import json
 import random
 import re
 import tempfile
+from .script_direction import has_direction, plain
 from pathlib import Path
 
 import numpy as np
@@ -460,6 +461,8 @@ def prepare_voice(recipe, work, log=print):
         raw, engine = synthesize(script, work / "voice_raw.wav", vo.get("engine", "auto"), vo.get("voice"),
                                  vo.get("speed", 1.0), vo.get("style"), vo.get("pitch", 0), vo.get("takes"), log=log)
         log(f"voiceover: {engine}")
+    if script and has_direction(script):     # [emotion] tags, *emphasis*, (pause N): spoken, never captioned
+        script = plain(script)
     voice = raw
     # recordings get the full chain; TTS a light one; the Swar voices none (every chain lowered their realism score)
     clean = vo.get("clean", "normal" if vo.get("file") else False if engine.startswith("nepali") else "light")
