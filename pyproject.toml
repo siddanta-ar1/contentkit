@@ -7,7 +7,7 @@ name = "contentkit"
 version = "0.5.0"
 description = "Open-source content studio: grid-based posters, print-ready PDFs, branded video, captions, sound and loudness"
 requires-python = ">=3.10"
-dependencies = ["Pillow>=10", "PyYAML>=6", "numpy>=1.24"]
+dependencies = ["Pillow>=10", "PyYAML>=6", "numpy>=1.24", "fonttools>=4.40"]  # fonttools: Devanagari + Latin font merge
 # optional system tools: tesseract-ocr (OCR); OpenCV comes with the `vision` extra
 
 [project.optional-dependencies]

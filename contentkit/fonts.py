@@ -77,8 +77,14 @@ def _devanagari_with_latin(fontsource, family, weight, style):
     if out.exists():
         return out
     try:
-        latin = Path(fontsource.get(family, weight, style, "latin"))
         from fontTools.merge import Merger
+    except ImportError:
+        import sys
+        print(f"warning: fontTools is not installed: {family} has no ? , + % in Nepali text "
+              f"(pip install fonttools)", file=sys.stderr)
+        return deva
+    try:
+        latin = Path(fontsource.get(family, weight, style, "latin"))
         merged = Merger().merge([str(deva), str(latin)])
         tmp = out.with_suffix(".tmp")
         merged.save(str(tmp))
