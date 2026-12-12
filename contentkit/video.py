@@ -17,9 +17,13 @@ Pipeline
 
 See examples/video/*.yaml for every option.
 """
+import functools
+import hashlib
 import json
+import os
 import random
 import re
+import shutil
 import tempfile
 from .script_direction import has_direction, plain
 from pathlib import Path
@@ -176,7 +180,7 @@ def _move_expr(move, frames, focus):
     return None
 
 
-def _render_scene(i, scene, fmt, brand, work, lut, platform, look, caption_band=0):
+def _render_scene_uncached(i, scene, fmt, brand, work, lut, platform, look, caption_band=0):
     w, h, fps = fmt["w"], fmt["h"], fmt["fps"]
     dur = float(scene["duration"])
     frames = round(dur * fps)
@@ -307,6 +311,147 @@ def _render_scene(i, scene, fmt, brand, work, lut, platform, look, caption_band=
             "-colorspace", "bt709", "-color_primaries", "bt709", "-color_trc", "bt709",
             "-c:a", "pcm_s16le", out])
     return out
+
+
+# --- scene cache ----------------------------------------------------------------------
+# A scene clip depends only on its (expanded) spec, the files it reads, the frame format, the brand, the look/LUT,
+# the transition edges drawn into it (already in the spec as _fx_in/_fx_out) and contentkit's own code. Hash all of
+# that; an unchanged scene is linked from the cache instead of rendered, so a one-word fix re-renders one scene.
+
+CACHE_VERSION = 1
+CACHE_DIR = Path(os.environ.get("CONTENTKIT_CACHE") or Path.home() / ".contentkit" / "cache") / "scenes"
+CACHE_MB = float(os.environ.get("CONTENTKIT_CACHE_MB", "4000"))   # oldest clips are removed above this
+LAST_SCENES = {"rendered": 0, "cached": 0}                        # the last render_format's counts
+_IGNORED = {"id", "note", "notes"}                                # scene keys that never change the picture
+_FILE_SIGS = {}
+
+
+@functools.lru_cache(maxsize=1)
+def _code_version():
+    """Hash of contentkit's source: any code change starts a fresh cache (safe beats clever)."""
+    h = hashlib.sha256(str(CACHE_VERSION).encode())
+    root = Path(__file__).resolve().parent
+    for f in sorted(root.rglob("*.py")):
+        h.update(f.relative_to(root).as_posix().encode())
+        h.update(f.read_bytes())
+    return h.hexdigest()
+
+
+def _file_sig(value):
+    """(path, size, mtime) for a string that names an existing file, else None."""
+    if not isinstance(value, (str, Path)) or not str(value) or len(str(value)) > 1024 or "\n" in str(value):
+        return None
+    try:
+        p = Path(value)
+        if not p.is_file():
+            return None
+        st = p.stat()
+        return [str(p.resolve()), st.st_size, st.st_mtime_ns]
+    except (OSError, ValueError):
+        return None
+
+
+def _files_in(node, found):
+    if isinstance(node, dict):
+        for v in node.values():
+            _files_in(v, found)
+    elif isinstance(node, (list, tuple)):
+        for v in node:
+            _files_in(v, found)
+    else:
+        sig = _file_sig(node)
+        if sig:
+            found.append(sig)
+    return found
+
+
+def _lut_sig(lut):
+    if not lut:
+        return None
+    p = Path(lut)
+    try:
+        st = p.stat()
+    except OSError:
+        return str(lut)
+    key = (str(p), st.st_size, st.st_mtime_ns)
+    if key not in _FILE_SIGS:
+        _FILE_SIGS[key] = hashlib.sha256(p.read_bytes()).hexdigest()
+    return _FILE_SIGS[key]
+
+
+def scene_key(scene, fmt, brand, lut, platform, look, caption_band=0):
+    """Stable hash of everything _render_scene_uncached reads."""
+    spec = {k: v for k, v in scene.items() if k not in _IGNORED}
+    brand_d = dict(vars(brand)) if not isinstance(brand, dict) else dict(brand)
+    payload = {"v": CACHE_VERSION, "code": _code_version(), "scene": spec, "files": _files_in(spec, []),
+               "fmt": fmt, "brand": brand_d, "brand_files": _files_in(brand_d, []), "lut": _lut_sig(lut),
+               "platform": platform, "look": look, "band": caption_band}
+    blob = json.dumps(payload, sort_keys=True, default=str, ensure_ascii=False)
+    return hashlib.sha256(blob.encode()).hexdigest()[:32]
+
+
+def _cache_trim(keep=None):
+    """Remove the least recently used clips once the cache is over CONTENTKIT_CACHE_MB."""
+    try:
+        files = [(f.stat(), f) for f in CACHE_DIR.glob("*.mkv")]
+    except OSError:
+        return
+    total = sum(st.st_size for st, _ in files)
+    cap = CACHE_MB * 1e6
+    for st, f in sorted(files, key=lambda x: x[0].st_mtime):
+        if total <= cap:
+            break
+        if f == keep:
+            continue
+        f.unlink(missing_ok=True)
+        total -= st.st_size
+
+
+def _place(src, dest):
+    """Hard link (or copy) a cached clip into the work folder."""
+    dest.unlink(missing_ok=True)
+    try:
+        os.link(src, dest)
+    except OSError:
+        shutil.copy2(src, dest)
+
+
+def cache_enabled(flag=True):
+    return flag is not False and os.environ.get("CONTENTKIT_NO_CACHE", "") in ("", "0")
+
+
+def render_scene_cached(i, scene, fmt, brand, work, lut, platform, look, caption_band=0, cache=True):
+    """_render_scene_uncached through the scene cache. Returns (clip, reused)."""
+    out = Path(work) / f"scene_{i:03d}.mkv"
+    if not cache_enabled(cache):
+        out.unlink(missing_ok=True)     # may be a hard link into the cache: never write through it
+        return _render_scene_uncached(i, scene, fmt, brand, work, lut, platform, look, caption_band), False
+    try:
+        key = scene_key(scene, fmt, brand, lut, platform, look, caption_band)
+    except Exception:                    # an unhashable spec just renders
+        key = None
+    hit = CACHE_DIR / f"{key}.mkv" if key else None
+    if hit and hit.is_file() and hit.stat().st_size > 0:
+        os.utime(hit)                    # most recently used
+        _place(hit, out)
+        return out, True
+    out.unlink(missing_ok=True)
+    clip = _render_scene_uncached(i, scene, fmt, brand, work, lut, platform, look, caption_band)
+    if hit:
+        try:
+            CACHE_DIR.mkdir(parents=True, exist_ok=True)
+            tmp = CACHE_DIR / f".{key}.{os.getpid()}.tmp"
+            shutil.copy2(clip, tmp)
+            os.replace(tmp, hit)
+            _cache_trim(keep=hit)
+        except OSError:
+            pass                         # a full disk never fails the render
+    return clip, False
+
+
+def _render_scene(i, scene, fmt, brand, work, lut, platform, look, caption_band=0, cache=True):
+    """One scene's clip (cached). Kept for callers such as the studio's Remotion prep."""
+    return render_scene_cached(i, scene, fmt, brand, work, lut, platform, look, caption_band, cache)[0]
 
 
 # --- timeline -------------------------------------------------------------------------
@@ -665,10 +810,16 @@ def render_format(recipe, fmt_name, out, work, brand, voice_pack, log=print, gri
     # layouts and cards keep their type above the caption band (two caption lines + air)
     band = round(h * (1 - cap_pos) + cap_size * 2.4) if show_caps else 0
 
-    clips = []
+    clips, reused = [], 0
+    use_cache = recipe.get("cache", True) is not False
     for i, scene in enumerate(scenes):
-        clips.append(_render_scene(i, scene, fmt, brand, work, lut, platform, look, band))
-        log(f"  [{fmt_name}] scene {i + 1}/{len(scenes)}  {_scene_kind(scene):<6} {float(scene['duration']):.2f}s")
+        clip, hit = render_scene_cached(i, scene, fmt, brand, work, lut, platform, look, band, cache=use_cache)
+        clips.append(clip)
+        reused += hit
+        log(f"  [{fmt_name}] scene {i + 1}/{len(scenes)}  {_scene_kind(scene):<6} {float(scene['duration']):.2f}s"
+            + ("  cached" if hit else ""))
+    LAST_SCENES.update(rendered=len(scenes) - reused, cached=reused)
+    log(f"  [{fmt_name}] scene cache: {len(scenes) - reused} rendered, {reused} cached")
     joined = _join(clips, trans, starts, fmt, work)
     got = ff.duration(joined)
     if abs(got - total) > 2 / fmt["fps"]:

@@ -216,6 +216,19 @@ Fix every `FIX` (or say why it's intentional, e.g. a freeze-frame gag), consider
 Then render every format (drop `--only`). Report the files in `out/`, the proof sheet
 path and the analysis.
 
+## Small changes ("change the word", "swap that photo", "quieter music")
+
+**Never rewrite a recipe or a build script for a small change**, and never re-read the whole recipe. Read the
+brief, apply `contentkit edit` ops, render again; the scene cache re-renders only the scenes that changed.
+```bash
+contentkit recipe content/<job>/recipe.yaml --brief                 # scene ids, times, text, media, voice lines
+contentkit edit content/<job>/recipe.yaml text s3 "Open till 9"     # or: set s3 k=v · move s3 --to 1 · drop s3
+contentkit edit content/<job>/recipe.yaml --ops ops.json            # several ops at once, all or nothing
+contentkit video content/<job>/recipe.yaml -o content/<job>/out --only reel   # unchanged scenes come from cache
+```
+Ops: `text`, `set`, `move`, `swap-media`, `drop`, `insert --after`, `sfx add|remove|clear`, `music k=v|off`,
+`voice k=v`, `voice-line N "..."`. A refused edit leaves the file as it was; fix the op, not the YAML.
+
 ## 4. Posters, carousels, thumbnails
 
 ```bash
