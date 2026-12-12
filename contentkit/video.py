@@ -36,7 +36,7 @@ from .formats import ENCODE, get_format, safe_zone
 from .layouts import Page, _alpha, compose_page
 from .sfx import sfx_path
 from .voice import synthesize
-from . import elements as els, kits, motionfx, smart
+from . import elements as els, kits, motionfx, sfx_policy, smart
 
 XFADES = {"fade", "fadeblack", "fadewhite", "dissolve", "slideleft", "slideright", "slideup", "slidedown",
           "wipeleft", "wiperight", "wipeup", "wipedown", "smoothleft", "smoothright", "smoothup", "smoothdown",
@@ -498,7 +498,10 @@ def _mix(recipe, joined, voice, delay, cues, total, work, grid=None, music_stop=
     if voice:
         ms = round(delay * 1000)
         inputs += ["-i", Path(voice).resolve()]
-        graph.append(f"[{n}:a]{fmt},adelay={ms}|{ms},volume={vo.get('volume', 1.0)},asplit=2[vo][key]")
+        # the key is levelled so the ducking depth is the same for every voice (audio.DUCK_KEY_LUFS)
+        kg = audio.duck_key_gain(voice, float(vo.get("volume", 1.0)))
+        graph.append(f"[{n}:a]{fmt},adelay={ms}|{ms},volume={vo.get('volume', 1.0)},asplit=2[vo][k0];"
+                     f"[k0]volume={kg:.2f}dB[key]")
         mix.append("[vo]")
         duck_key, n = "[key]", n + 1
     music = recipe.get("music")
@@ -515,8 +518,7 @@ def _mix(recipe, joined, voice, delay, cues, total, work, grid=None, music_stop=
         chain = (f"[{n}:a]{fmt},atrim=0:{total},volume={music.get('volume', 0.3)},"
                  f"afade=t=in:d={fade_in},{end}")
         if duck_key and music.get("duck", True):
-            graph.append(f"{chain}[mraw];[mraw]{duck_key}sidechaincompress=threshold=0.02:ratio=10:attack=15:"
-                         f"release=350[mus]")
+            graph.append(f"{chain}[mraw];[mraw]{duck_key}{audio.DUCK}[mus]")
             duck_key = None
         else:
             graph.append(f"{chain}[mus]")
@@ -525,17 +527,25 @@ def _mix(recipe, joined, voice, delay, cues, total, work, grid=None, music_stop=
     if duck_key:
         graph.append(f"{duck_key}anullsink")
     vary = recipe.get("sfx_variation", True)
+    policy, bus = sfx_policy.enabled(recipe), []
     for k, (name, at, vol) in enumerate(cues):
-        inputs += ["-i", sfx_path(name, variant=k).resolve()]
+        f = sfx_path(name, variant=k).resolve()
+        inputs += ["-i", f]
         ms = round(max(at, 0) * 1000)
         tone = ""
         if vary:   # no two hits identical: +-4 % pitch, +-12 % level, the way a real editor's library sounds
             r = random.Random(f"{name}{k}")
             tone = f"asetrate={rate}*{r.uniform(0.96, 1.04):.4f},aresample={rate},"
             vol = float(vol) * r.uniform(0.88, 1.1)
-        graph.append(f"[{n}:a]{fmt},{tone}adelay={ms}|{ms},volume={vol:.3f}[s{n}]")
-        mix.append(f"[s{n}]")
+        if policy:   # no cue louder than the SFX ceiling (-18 dBFS) from its file's own peak
+            vol = sfx_policy.cap_volume(vol, sfx_policy.file_peak_db(f))
+        graph.append(f"[{n}:a]{fmt},{tone}adelay={ms}|{ms},volume={vol:.4f}[s{n}]")
+        (bus if policy else mix).append(f"[s{n}]")
         n += 1
+    if bus:   # the SFX bus: summed, then limited to the ceiling so overlaps can't pass it
+        graph.append(f"{''.join(bus)}amix=inputs={len(bus)}:duration=longest:normalize=0,"
+                     f"{sfx_policy.bus_limiter()}[sfxbus]")
+        mix.append("[sfxbus]")
     graph.append(f"{''.join(mix)}amix=inputs={len(mix)}:duration=first:normalize=0,alimiter=limit=0.95[aout]")
     raw = work / "mix_raw.wav"
     ff.run([*inputs, "-filter_complex", ";".join(graph), "-map", "[aout]", "-t", total, "-ar", rate,
@@ -543,25 +553,37 @@ def _mix(recipe, joined, voice, delay, cues, total, work, grid=None, music_stop=
     return raw
 
 
-def _cues(recipe, scenes, trans, starts, grid=None):
-    cues = []
+def _cues(recipe, scenes, trans, starts, grid=None, log=print, raw=False):
+    """(name, at, volume) cues for the edit; raw=True: the cue dicts as collected, before any policy or tidy."""
+    cues = []   # dicts: kind "transition" (a scene change) or "scene"; the SFX policy keeps the first kind first
     # on a beat-synced edit the song is the transition; a whoosh only fights it
     tsfx = recipe.get("transition_sfx", None if grid else "whoosh")
+    add = lambda name, at, vol, i, kind="scene": cues.append(
+        {"name": name, "at": at, "volume": vol, "kind": kind, "scene": i})
     for i, scene in enumerate(scenes):
         edge = trans[i].get("edge") if i else None
         if edge:   # the effect's own sound (whip, flash, glitch...) unless the recipe or the transition says otherwise
             snd = trans[i].get("sfx", recipe.get("transition_sfx", motionfx.edge_sound(edge)))
             if snd:
                 lead = motionfx.EDGE[edge][0] * 0.7
-                cues.append((snd, starts[i] - lead, recipe.get("transition_volume", 0.4 if grid else 0.5)))
+                add(snd, starts[i] - lead, recipe.get("transition_volume", 0.4 if grid else 0.5), i, "transition")
         elif i and tsfx:
             lead = 0.3 if trans[i]["type"] == "cut" else 0.2
-            cues.append((tsfx, starts[i] - lead, recipe.get("transition_volume", 0.45)))
+            add(tsfx, starts[i] - lead, recipe.get("transition_volume", 0.45), i, "transition")
         for cue in scene.get("sfx", []):
             cue = {"name": cue} if isinstance(cue, str) else cue
-            cues.append((cue["name"], starts[i] + float(cue.get("at", 0)), cue.get("volume", 0.8)))
+            add(cue["name"], starts[i] + float(cue.get("at", 0)), cue.get("volume", 0.8), i,
+                "transition" if cue.get("transition") else "scene")
         for name, at, vol in edits.auto_cues(scene) + motionfx.fx_cues(scene) + els.cues(scene, float(scene["duration"])):
-            cues.append((name, starts[i] + at, vol))
+            add(name, starts[i] + at, vol, i)
+    if raw:
+        return cues
+    if sfx_policy.enabled(recipe):   # budget, spacing, no repeats, no harsh hits (contentkit/sfx_policy.py)
+        kept, dropped = sfx_policy.apply(cues, recipe, len(scenes))
+        if log and (dropped or kept):
+            log("  " + sfx_policy.summary(kept, dropped))
+        return [(c["name"], c["at"], c["volume"]) for c in kept]
+    cues = [(c["name"], c["at"], c["volume"]) for c in cues]
     if recipe.get("sfx_tidy", True):   # one sound per moment, at most 3 a second
         cues = smart.tidy_cues(cues, per_second=int(recipe.get("sfx_per_second", 3)))
     return cues

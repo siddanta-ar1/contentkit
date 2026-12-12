@@ -40,6 +40,34 @@ def measure(src, target=LOUDNESS):
     return json.loads(blob)
 
 
+# Music ducking under the voice, pinned: the sidechain key is the voice levelled to DUCK_KEY_LUFS (whatever the
+# engine or recording delivered), so the same compressor settings always take the music DUCK_DEPTH_DB down while
+# someone speaks. tests/test_audio_mix.py measures it on a synthetic voice + music render.
+DUCK_KEY_LUFS = -16.0
+DUCK_DEPTH_DB = (12.0, 16.0)
+DUCK = "sidechaincompress=threshold=0.03:ratio=10:attack=15:release=350:knee=2:detection=rms"
+_KEY_GAIN = {}
+
+
+def duck_key_gain(voice, volume=1.0):
+    """dB to add to the sidechain key so the voice (at `volume`) drives the compressor at DUCK_KEY_LUFS."""
+    p = Path(voice)
+    try:
+        key = (str(p.resolve()), p.stat().st_mtime_ns)
+    except OSError:
+        return 0.0
+    if key not in _KEY_GAIN:
+        try:
+            _KEY_GAIN[key] = float(measure(p)["input_i"])
+        except (ValueError, KeyError):
+            _KEY_GAIN[key] = None
+    lufs = _KEY_GAIN[key]
+    if lufs is None or lufs < -60 or volume <= 0:
+        return 0.0
+    import math
+    return max(-24.0, min(24.0, DUCK_KEY_LUFS - (lufs + 20 * math.log10(volume))))
+
+
 def master(src, out, target=LOUDNESS):
     """Measure (EBU R128), apply the exact gain to hit the target, limit to the true-peak
     ceiling, re-measure and correct once if the limiter moved the level.

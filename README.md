@@ -207,6 +207,12 @@ progress: true                      # accent progress bar (top; or "bottom")
 transition: {type: fade, duration: 0.4}   # default between scenes; "cut" for hard cuts
 transition_sfx: whoosh              # on every cut (null = off)
 transition_volume: 0.45
+# SFX policy (on by default; `contentkit sfx lint recipe.yaml` shows rule breaks and the trimmed plan):
+# 1 transition cue per cut, no sound twice in a row, cues >= 0.6 s apart, SFX bus peaks at -18 dBFS,
+# harsh sounds (impact/boom/hit/thud/bump/slam, `harsh: true` in library.json, ~/.contentkit/sfx/blocklist.json) dropped
+sfx_budget: 8                       # default max(3, number of scenes)
+sfx_allow_harsh: false
+sfx_policy: on                      # off = the old behaviour (sfx_tidy only)
 preset: medium                      # x264 speed; crf: 18 default
 srt: true                           # single-format renders: write an .srt alongside
 thumbnail:                          # any poster layout; `true` = editorial from the first image scene
