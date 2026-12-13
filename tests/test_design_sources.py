@@ -183,3 +183,28 @@ def test_sources_lists_new_providers(capsys, monkeypatch):
     assert "licence mode: testing" in out
     for name in ("svgl", "pureadmin", "zenora-ui"):
         assert name in out
+
+
+# --- rendering: logo element, local SVG icons ---------------------------------------------------------
+
+SVG = ('<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24"><path fill="#ea4335" d="M2 2h10v20H2z"/>'
+       '<path fill="currentColor" d="M12 2h10v20H12z"/></svg>')
+
+
+def test_logo_element_keeps_colours_and_icons_take_local_svgs(tmp_path):
+    from PIL import Image
+    from contentkit import elements
+    from contentkit.brand import load_brand
+    from contentkit.sources import icons
+    f = tmp_path / "mark.svg"
+    f.write_text(SVG)
+    brand = load_brand({"preset": "fresh"})
+    plain = elements.draw({"type": "logo", "file": str(f)}, 1080, 1920, brand)
+    assert isinstance(plain, Image.Image) and plain.getbbox()
+    r, g, b, a = plain.getpixel((plain.width // 4, plain.height // 2))
+    assert a > 200 and r > 200 and g < 120                     # the mark's own red, not recoloured
+    pill = elements.draw({"type": "logo", "file": str(f), "text": "Available on Google Play"}, 1080, 1920, brand)
+    assert pill.width > pill.height * 3
+    assert icons.svg(str(f)) == SVG                              # pureadmin downloads render like Iconify names
+    with pytest.raises(SystemExit):
+        elements.draw({"type": "logo"}, 1080, 1920, brand)

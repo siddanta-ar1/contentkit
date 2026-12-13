@@ -15,6 +15,7 @@
     - {type: icon, icon: "mdi:truck-fast", text: "Free delivery"}  # any of 200k Iconify icons (sources/icons.py)
     - {type: emoji, char: "🔥", set: noto-animated}               # moving emoji (Noto Animated, CC BY)
     - {type: gif, file: dance.gif}                               # any animated GIF/WebP with transparency
+    - {type: logo, file: googleplay.svg, text: "Available on Google Play"}   # a brand mark in its own colours
 
 Emoji come from an open set so they look the same everywhere: fluent-3d (default), noto, twemoji, openmoji,
 noto-animated, or `system` for the installed colour-emoji font. Recipes can set `emoji_set:` once.
@@ -34,15 +35,15 @@ from . import typo
 from .formats import safe_zone
 from .layouts import Page
 
-SOUNDS = {"icon": "pop", "gif": "pop", "emoji": "pop", "sticker": "pop", "price": "cha-ching", "arrow": "swish", "check": "ding",
+SOUNDS = {"logo": "pop", "icon": "pop", "gif": "pop", "emoji": "pop", "sticker": "pop", "price": "cha-ching", "arrow": "swish", "check": "ding",
           "cross": "buzzer", "stars": "sparkle", "pin": "pop", "follow": "click", "subscribe": "click",
           "like": "pop", "speech": "pop", "sparkles": "sparkle", "confetti": "confetti", "countdown": "tick",
           "rec": None}
-DEFAULT_POS = {"icon": (0.76, 0.3), "gif": (0.72, 0.32), "emoji": (0.78, 0.3), "sticker": (0.74, 0.22), "price": (0.7, 0.62), "arrow": (0.5, 0.5),
+DEFAULT_POS = {"logo": (0.5, 0.78), "icon": (0.76, 0.3), "gif": (0.72, 0.32), "emoji": (0.78, 0.3), "sticker": (0.74, 0.22), "price": (0.7, 0.62), "arrow": (0.5, 0.5),
                "check": (0.5, 0.62), "cross": (0.5, 0.62), "stars": (0.5, 0.68), "pin": (0.5, 0.2),
                "follow": (0.5, 0.74), "subscribe": (0.5, 0.74), "like": (0.82, 0.6), "speech": (0.5, 0.3),
                "countdown": (0.5, 0.45)}
-DEFAULT_SIZE = {"icon": 0.16, "gif": 0.3, "emoji": 0.18, "sticker": 0.3, "price": 0.42, "arrow": 0.22, "check": 0.7, "cross": 0.7,
+DEFAULT_SIZE = {"logo": 0.2, "icon": 0.16, "gif": 0.3, "emoji": 0.18, "sticker": 0.3, "price": 0.42, "arrow": 0.22, "check": 0.7, "cross": 0.7,
                 "stars": 0.62, "pin": 0.62, "follow": 0.5, "subscribe": 0.5, "like": 0.16, "speech": 0.6,
                 "countdown": 0.4}
 EMOJI_FONTS = ["/System/Library/Fonts/Apple Color Emoji.ttc", "/usr/share/fonts/truetype/noto/NotoColorEmoji.ttf",
@@ -146,6 +147,27 @@ def _emoji(char, px, emoji_set="fluent-3d"):
     raise SystemExit("no colour emoji font found (install Noto Color Emoji); use a sticker instead")
 
 
+def _logo_image(path, px):
+    path = Path(path)
+    if path.suffix.lower() == ".svg":
+        from .svgraster import render
+        return render(path.read_text(), px, "#000000")
+    img = Image.open(path).convert("RGBA")
+    img.thumbnail((px, px), Image.LANCZOS)
+    return img
+
+
+def _logo(e, w, h, brand, u, size):
+    """A brand mark in its own colours (svgl.app SVG or any PNG): alone, or beside a line on a paper pill."""
+    if not e.get("file"):
+        raise SystemExit("a logo element needs `file:` (an .svg or .png)")
+    if e.get("text"):
+        k = float(e.get("scale", 1))
+        return _pill(e["text"], _font(brand, 4.4 * u * k, w, h), _rgba(brand.ink), _rgba(e.get("bg", brand.paper), 240),
+                     2 * u * k, icon_img=_logo_image(e["file"], 256))
+    return _logo_image(e["file"], round(w * size))
+
+
 def draw(e, w, h, brand):
     """The element as an RGBA image (before animation)."""
     t = e["type"]
@@ -154,6 +176,8 @@ def draw(e, w, h, brand):
     accent, ink, paper = e.get("color", brand.accent), brand.ink, brand.paper
     if t == "emoji":
         return _emoji(e.get("char", "🔥"), round(w * size), e.get("set", "fluent-3d"))
+    if t == "logo":
+        return _logo(e, w, h, brand, u, size)
     if t == "icon":
         from .sources import icons
         name = e.get("icon", "mdi:star")

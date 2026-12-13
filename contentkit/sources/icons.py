@@ -5,6 +5,7 @@ open for commercial use pass: MIT, Apache, ISC, OFL, CC0, CC BY (credited), CC B
 sets (emoji, logos) are skipped here: use emoji.py for emoji.
 """
 import re
+from pathlib import Path
 
 from PIL import Image
 
@@ -48,6 +49,9 @@ def search(query, n=24, prefixes=None, use="client"):
 
 
 def svg(name):
+    """Iconify icon SVG by name ('mdi:truck'), or the text of a local .svg file (e.g. a pureadmin download)."""
+    if str(name).lower().endswith(".svg") and Path(name).is_file():
+        return Path(name).read_text()
     prefix, _, icon = name.partition(":")
     if not prefix or not icon or not re.fullmatch(r"[a-z0-9-]+", prefix + icon):
         raise SourceError(f"icon name should look like 'mdi:truck-fast', got {name!r}")
