@@ -290,6 +290,41 @@ Caption styles:
 
 Layout and card scenes keep their type above the caption band automatically.
 
+### Small changes: edit ops, the brief and the scene cache
+
+Never rewrite a recipe (or a one-off build script) to change one word. Read the brief, apply an operation,
+render again; only the scenes that changed are rendered.
+
+```bash
+contentkit recipe recipe.yaml --brief        # 20-40 lines: scene ids, times, kind, text, media, transition,
+                                             # voice lines, music, cue counts (read this, not the recipe)
+contentkit recipe recipe.yaml --brief --schema   # plus the JSON op schema (an LLM prompt under ~1k tokens)
+contentkit edit recipe.yaml text s3 "Open till 9"
+contentkit edit recipe.yaml set s3 duration=2.5 kicker=NEW      # value null removes a key; a.b reaches inside
+contentkit edit recipe.yaml move s5 --to 2
+contentkit edit recipe.yaml swap-media s2 media/better.jpg
+contentkit edit recipe.yaml drop s4
+contentkit edit recipe.yaml insert --after s2 layout=stat stat=40% label="faster" duration=2
+contentkit edit recipe.yaml sfx add s1 pop at=0.4            # sfx remove s1 pop · sfx clear s1
+contentkit edit recipe.yaml music volume=0.15                # music off
+contentkit edit recipe.yaml voice-line 2 "A better second line."
+contentkit edit recipe.yaml --ops ops.json                   # [{"op": "text", "id": "s3", "text": "..."}, ...]
+```
+
+Scenes are addressed by a stable `id`; scenes without one get `s1..sN` on the first edit (written back, the
+recipe's key order kept; YAML comments are not kept). All ops in one call are applied to a copy and validated
+(layout, move and transition names, media files, numbers, unfilled `<...>` values); a result with a new problem
+is refused and the file is left as it was. `--dry-run` checks without writing. `voice-line` on a recipe whose
+voice is a file drops the file, so the render speaks the new script.
+
+**Scene cache.** Each scene clip is stored under `~/.contentkit/cache/scenes` (`CONTENTKIT_CACHE` moves it,
+`CONTENTKIT_CACHE_MB` caps it, default 4000, oldest removed first), keyed by the scene's expanded spec, the files
+it reads (path, size, modified time), format, brand, look/LUT, the transition edges drawn into it and
+contentkit's code. An unchanged scene is linked from the cache (`scene 3/10 ... cached`); the join, mix and
+finish always run. `--no-cache`, recipe `cache: false` or `CONTENTKIT_NO_CACHE=1` render everything. A text
+change re-renders one scene; a change that moves timing (a voice line with open durations, a duration) re-renders
+the scenes whose length changed.
+
 ### What you get with `deliver`
 
 ```
@@ -743,7 +778,9 @@ contentkit proof out/carousel --cols 5 --title "Brew guide"               # boar
 | `poster` | Render a layout recipe (or carousel) to JPG/PNG; `--format`, `--layout` overrides |
 | `post` | Same as `poster` for layout recipes; also runs the classic v0.1 single-card recipes |
 | `print` | Print PDF + CMYK TIFF + proof with bleed, crop marks, page boxes |
-| `video` | Render a video or all `deliver:` formats; `--only`, `--keep` |
+| `video` | Render a video or all `deliver:` formats; `--only`, `--keep`, `--no-cache` |
+| `recipe` | `--brief`: a video recipe in 20-40 lines for an agent to read |
+| `edit` | Validated ops on a recipe by scene id: `text set move swap-media drop insert sfx music voice voice-line`, `--ops` |
 | `cut` | Silence-removal jump cuts with optional punch-in |
 | `clean` | Voice cleanup chain; `--master` |
 | `master` | Two-pass loudness master |

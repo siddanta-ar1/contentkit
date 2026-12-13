@@ -2,7 +2,7 @@
 
 Design      poster, post, print, looks, layouts, brand, safezone
 Plan        shotlist, hooks, reference, reverse, places
-Video       video, template, cut, textcut, captions, proof, analyze
+Video       video, recipe, edit, template, cut, textcut, captions, proof, analyze
 Audio       beats, clean, master, tts, sfx
 Clipping    clip, drive
 Assets      fetch, canva, formats, sources, find, icon, meme, font, palette
@@ -134,7 +134,24 @@ def cmd_video(a):
     recipe = _load(a.recipe)
     if a.only:
         recipe["deliver"] = a.only.split(",")
+    if a.no_cache:
+        recipe["cache"] = False
     render_video(recipe, a.output or Path(a.recipe).stem, workdir=a.keep)
+
+
+def cmd_recipe(a):
+    from .recipe_edit import OP_SCHEMA, EditError, brief
+    try:
+        print(brief(a.recipe))
+        if a.schema:
+            print("\n" + OP_SCHEMA)
+    except EditError as e:
+        raise SystemExit(str(e))
+
+
+def cmd_edit(a):
+    from .recipe_edit import main_edit
+    raise SystemExit(main_edit(a.recipe, a.op, a.args, ops_file=a.ops, dry_run=a.dry_run))
 
 
 def cmd_cut(a):
@@ -724,6 +741,24 @@ def main(argv=None):
     s.add_argument("-o", "--output")
     s.add_argument("--only", help="comma-separated formats to render from `deliver:`")
     s.add_argument("--keep", metavar="DIR", help="keep intermediates in DIR")
+    s.add_argument("--no-cache", action="store_true", help="render every scene again (default: reuse unchanged "
+                   "scenes from ~/.contentkit/cache/scenes; recipe `cache: false` does the same)")
+
+    s = cmd("recipe", cmd_recipe, "a video recipe in 20-40 lines (scene ids, times, text, media, voice, music, cues): "
+            "read this instead of the recipe")
+    s.add_argument("recipe")
+    s.add_argument("--brief", action="store_true", help="the compact summary (the default and only view for now)")
+    s.add_argument("--schema", action="store_true", help="also print the edit-op schema (for an LLM prompt)")
+
+    s = cmd("edit", cmd_edit, "small validated edits to a video recipe by scene id (never rewrite a recipe): "
+            "ids | set <id> k=v.. | text <id> \"..\" | move <id> --to N | swap-media <id> <path> | drop <id> | "
+            "insert --after <id> k=v.. | sfx add|remove|clear <id> [name] | music k=v..|off | voice k=v.. | "
+            "voice-line <n> \"..\"")
+    s.add_argument("recipe")
+    s.add_argument("--ops", metavar="OPS.json", help='a list of ops (or {"ops": [...]}), applied atomically; - for stdin')
+    s.add_argument("--dry-run", action="store_true", help="check and report, do not write")
+    s.add_argument("op", nargs="?", help="the operation (see contentkit/recipe_edit.py)")
+    s.add_argument("args", nargs=argparse.REMAINDER)
 
     s = cmd("cut", cmd_cut, "jump-cut a talking-head recording: remove pauses, optional punch-in")
     s.add_argument("input")
