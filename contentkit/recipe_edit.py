@@ -462,7 +462,10 @@ def problems(recipe: dict, base: Path | None = None) -> list[str]:
 
 def validate(before: dict, after: dict, base: Path | None = None):
     """Refuse a result with problems the edit introduced (problems that were already there do not block)."""
-    new = [p for p in problems(after, base) if p not in set(problems(before, base))]
+    ref = copy.deepcopy(before)
+    ensure_ids(ref)                    # problems name scenes by id: compare like with like
+    old = set(problems(ref, base))
+    new = [p for p in problems(after, base) if p not in old]
     if new:
         raise EditError("the edit would break the recipe:\n  " + "\n  ".join(new))
 

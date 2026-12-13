@@ -292,6 +292,7 @@ render again; only the scenes that changed are rendered.
 ```bash
 contentkit recipe recipe.yaml --brief        # 20-40 lines: scene ids, times, kind, text, media, transition,
                                              # voice lines, music, cue counts (read this, not the recipe)
+contentkit recipe recipe.yaml --brief --schema   # plus the JSON op schema (an LLM prompt under ~1k tokens)
 contentkit edit recipe.yaml text s3 "Open till 9"
 contentkit edit recipe.yaml set s3 duration=2.5 kicker=NEW      # value null removes a key; a.b reaches inside
 contentkit edit recipe.yaml move s5 --to 2

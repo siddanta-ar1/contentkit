@@ -128,3 +128,14 @@ def test_recipe_cli_brief_and_schema(recipe, capsys):
     out = capsys.readouterr().out
     assert out.startswith("recipe r.yaml") and '{"op":"voice-line"' in out
     assert len(out) / 4 < 1500                                   # well under the 3k-token edit prompt budget
+
+
+def test_existing_problems_do_not_block_an_edit(tmp_path):
+    """A recipe without ids whose media went missing can still be edited (only new problems are refused)."""
+    from contentkit.recipe_edit import edit as apply_edit
+    p = tmp_path / "old.yaml"
+    p.write_text("scenes:\n  - {title: A, image: /abs/missing.jpg, duration: 1}\n  - {title: B, duration: 1}\n")
+    apply_edit(p, [{"op": "text", "id": "s2", "text": "Bee"}])
+    import yaml
+    r = yaml.safe_load(p.read_text())
+    assert [s["id"] for s in r["scenes"]] == ["s1", "s2"] and r["scenes"][1]["title"] == "Bee"
