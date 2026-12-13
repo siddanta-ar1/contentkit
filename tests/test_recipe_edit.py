@@ -121,3 +121,10 @@ def test_brief(recipe):
     assert "music: song.mp3 (volume 0.3)" in out
     assert "sfx cues:" in out and "pop x1" in out
     assert len(out) < 2500
+
+
+def test_recipe_cli_brief_and_schema(recipe, capsys):
+    main(["recipe", str(recipe), "--brief", "--schema"])
+    out = capsys.readouterr().out
+    assert out.startswith("recipe r.yaml") and '{"op":"voice-line"' in out
+    assert len(out) / 4 < 1500                                   # well under the 3k-token edit prompt budget

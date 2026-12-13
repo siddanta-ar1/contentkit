@@ -132,9 +132,11 @@ def cmd_video(a):
 
 
 def cmd_recipe(a):
-    from .recipe_edit import EditError, brief
+    from .recipe_edit import OP_SCHEMA, EditError, brief
     try:
         print(brief(a.recipe))
+        if a.schema:
+            print("\n" + OP_SCHEMA)
     except EditError as e:
         raise SystemExit(str(e))
 
@@ -738,6 +740,7 @@ def main(argv=None):
             "read this instead of the recipe")
     s.add_argument("recipe")
     s.add_argument("--brief", action="store_true", help="the compact summary (the default and only view for now)")
+    s.add_argument("--schema", action="store_true", help="also print the edit-op schema (for an LLM prompt)")
 
     s = cmd("edit", cmd_edit, "small validated edits to a video recipe by scene id (never rewrite a recipe): "
             "ids | set <id> k=v.. | text <id> \"..\" | move <id> --to N | swap-media <id> <path> | drop <id> | "
