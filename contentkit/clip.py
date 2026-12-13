@@ -477,7 +477,8 @@ TRANSCRIPT:
 LIMIT_WORDS = ("out of usage", "usage limit", "rate limit", "limit reached", "credits")
 
 
-def _claude_cli(prompt, model=None, images=()):
+def _claude_cli(prompt, model=None, images=(), system="You are a precise short-form video editor. Answer with JSON only.",
+                json_reply=True, timeout=600):
     """One headless Claude Code call (uses the logged-in account). Without a model it tries
     sonnet, then haiku when the account hits a usage limit. images: files Claude may Read."""
     exe = shutil.which("claude")
@@ -486,15 +487,15 @@ def _claude_cli(prompt, model=None, images=()):
     err = "no model worked"
     for m in ([model] if model else ["sonnet", "haiku"]):
         cmd = [exe, "-p", "--output-format", "text", "--no-session-persistence", "--setting-sources", "",
-               "--system-prompt", "You are a precise short-form video editor. Answer with JSON only.", "--model", m]
+               "--system-prompt", system, "--model", m]
         if images:
             dirs = sorted({str(Path(i).resolve().parent) for i in images})
             cmd += ["--tools", "Read", "--allowedTools", "Read", "--add-dir", *dirs]
         else:
             cmd += ["--tools", ""]
-        proc = subprocess.run(cmd, input=prompt, capture_output=True, text=True, timeout=600)
+        proc = subprocess.run(cmd, input=prompt, capture_output=True, text=True, timeout=timeout)
         out = (proc.stdout or "") + (proc.stderr or "")
-        if proc.returncode == 0 and "{" in proc.stdout and not any(w in proc.stdout.lower()[:200] for w in LIMIT_WORDS):
+        if proc.returncode == 0 and ("{" in proc.stdout or not json_reply) and proc.stdout.strip() and not any(w in proc.stdout.lower()[:200] for w in LIMIT_WORDS):
             return proc.stdout
         err = out.strip()[-300:]
         if not any(w in out.lower() for w in LIMIT_WORDS):

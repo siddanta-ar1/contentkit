@@ -5,6 +5,7 @@ Plan        shotlist, hooks, reference, reverse, places
 Video       video, recipe, edit, template, cut, textcut, captions, proof, analyze
 Audio       beats, clean, master, tts, sfx
 Clipping    clip, drive
+Learning    study
 Assets      fetch, canva, formats, sources, find, icon, meme, font, ui, palette
 Setup       skill, private, config, rea
 """
@@ -529,6 +530,17 @@ def cmd_template(a):
     print(f"{recipe}\n{dest / 'media'}/   <- put photos and clips here, then fill the <...> values")
 
 
+def cmd_study(a):
+    from . import study
+    res = study.build(a.sources, out=a.output, language=a.lang, depth=a.depth, only=a.only,
+                      with_frames=not a.no_frames, force_whisper=a.whisper, whisper_model=a.whisper_model,
+                      llm=a.llm, model=a.model, workers=a.workers, browser=a.browser, part_minutes=a.part_minutes,
+                      keep_video=a.keep_video, questions=a.questions, title=a.title, render_only=a.render_only,
+                      pdf=not a.no_pdf)
+    for k, v in res.items():
+        print(f"{k}: {v}")
+
+
 def cmd_clip(a):
     from . import clip, live
     brief = clip.load_brief(a.brief, min_seconds=a.min, max_seconds=a.max, credit=a.credit,
@@ -928,6 +940,27 @@ def main(argv=None):
     s.add_argument("--accent", default="#ffd400")
     s.add_argument("--words", type=int)
     s.add_argument("--srt", action="store_true", help="also write an .srt next to the input")
+
+    s = cmd("study", cmd_study, "YouTube tutorial / playlist / course videos -> study-guide PDF that teaches like the tutor")
+    s.add_argument("sources", nargs="+", help="video URL, playlist URL, video file or folder of course videos (in order)")
+    s.add_argument("-o", "--output", help="folder (default out/study/<course>)")
+    s.add_argument("--lang", help="language of the notes, e.g. English, Nepali, Hindi, Hinglish (default: the tutor's)")
+    s.add_argument("--depth", default="full", choices=["full", "concise"],
+                   help="full: complete written lessons (default); concise: revision notes")
+    s.add_argument("--only", help="lessons to do, 1-based: 3 | 2-6 | 1,4,9-12")
+    s.add_argument("--title", help="course title for the cover (default: playlist / video title)")
+    s.add_argument("--no-frames", action="store_true", help="transcript only: skip screenshots (no video download)")
+    s.add_argument("--whisper", action="store_true", help="transcribe with whisper even when the video has captions")
+    s.add_argument("--whisper-model", default="small", help="faster-whisper model (default small)")
+    s.add_argument("--questions", type=int, default=8, help="practice questions per lesson (default 8)")
+    s.add_argument("--part-minutes", type=int, default=12, help="minutes of video per notes call (default 12)")
+    s.add_argument("--llm", default="auto", choices=["auto", "api", "claude"])
+    s.add_argument("--model", help="Claude model (claude CLI default: sonnet, haiku on usage limits)")
+    s.add_argument("--workers", type=int, default=3, help="Claude calls in parallel (default 3)")
+    s.add_argument("--browser", help="use this browser's YouTube login (chrome, brave, firefox) if YouTube asks")
+    s.add_argument("--keep-video", action="store_true", help="keep the downloaded 720p videos")
+    s.add_argument("--render-only", action="store_true", help="rebuild the HTML/PDF from cached notes, no Claude calls")
+    s.add_argument("--no-pdf", action="store_true", help="write course.html and course.md only")
 
     s = cmd("clip", cmd_clip, "long video / VOD / live stream -> ranked 9:16 clips with captions, pushed to Google Drive")
     s.add_argument("source", nargs="?", help="URL (YouTube, Twitch, Kick, FB, ...) or a video file; a channel URL with --watch")

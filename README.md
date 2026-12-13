@@ -556,6 +556,37 @@ completion, replays and shares; accounts that repost others' videos or audio los
 on everything; "tag a friend / comment YES" captions are demoted; under 30 s with the
 payoff before the end, and a loop to frame 1, earns replays.
 
+## Study guides from video courses
+
+`contentkit study` turns a YouTube tutorial, a whole playlist, or a folder of course videos into a
+study-guide PDF that teaches the way the tutor does. It keeps the tutor's order, examples, analogies
+and warnings, copies code, formulas and slides from the screen, and adds a review to every lesson.
+
+```bash
+contentkit study "https://youtube.com/watch?v=..."                 # one tutorial
+contentkit study "https://youtube.com/playlist?list=..."           # a full course, one lesson per video
+contentkit study PLAYLIST_URL --only 1-5                            # just lessons 1-5 (rerun later for more)
+contentkit study URL --lang English                                 # notes in English for a Hindi/Nepali course
+contentkit study URL --depth concise                                # revision notes instead of full lessons
+contentkit study ~/courses/ml-course/                               # local course videos, in file order
+contentkit study PLAYLIST_URL --render-only                         # re-lay out the PDF, no Claude calls
+```
+
+| Stage | What it does | Built on |
+|---|---|---|
+| Lessons | playlist order, private/deleted videos skipped, `--only` ranges | yt-dlp (self-healing) |
+| Transcript | the video's own captions (manual, else auto in the spoken language); none -> whisper | yt-dlp json3, faster-whisper |
+| Screens | 720p keyframes only; a new screen when 2% of the picture changes, so typed code and built-up slides are caught finished; earlier screens are not repeated; the video is deleted afterwards | ffmpeg + numpy (the captube / lecture2notes approach) |
+| Notes | ~12-min parts in parallel; Claude reads the transcript and the part's screenshots, writes `##` topics with `▶ m:ss` links, code blocks, LaTeX, tables, and Key idea / Example / Tutor's tip / Watch out / Definition boxes, and embeds the useful screenshots | `claude -p` (your login) or the Anthropic API |
+| Review | per lesson: at a glance, objectives, summary, key terms, common mistakes, practice questions, cheat sheet | Claude, JSON |
+| Book | cover, course intro and roadmap (playlists), contents, lessons, glossary, answers; PDF bookmarks and page numbers | HTML -> headless Chrome PDF, KaTeX |
+
+Output in `out/study/<course>/`: `<course>.pdf`, `course.html` and `course.md` (edit it in any
+Markdown app). Needs `pip install 'contentkit[study]'` (markdown, faster-whisper, yt-dlp), a logged-in
+`claude` CLI or ANTHROPIC_API_KEY, and Chrome for the PDF. Everything is cached in `work/<video id>/`, so a stopped run resumes and a failed
+part is retried by running the same command again. Long courses: run it on a machine with disk
+space; each video is downloaded at 720p only while its screens are found.
+
 ## Clip long videos and streams
 
 `contentkit clip` turns a long video, a stream VOD or a live stream into ranked, captioned

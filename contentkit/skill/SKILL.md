@@ -1,6 +1,6 @@
 ---
 name: contentkit
-description: Make finished videos, reels, posters, carousels and thumbnails locally with contentkit. Use whenever the user asks to make, edit or render a video, reel, short, TikTok, story, slideshow, birthday/wedding/party/event video, hotel/restaurant/product review, promo, remix-style or beat-synced edit, meme, funny or comedy edit, reaction, commentary, breakdown or analysis video, lyric or music video, poster, flyer, banner, carousel, thumbnail, or print file; meme/funny posters, comics, versus or text-post images; a shot list or shoot plan; hook ideas; lists of hotels, restaurants, cafes or sights in a city (Google Maps places: Kathmandu, Lalitpur, Bhaktapur, Chitwan, Pokhara); copying or remaking the edit of a reference/viral video; clipping long videos, podcasts, stream VODs or live streams (Twitch, YouTube, Kick) into Shorts/Reels/TikToks, Hindi or English, delivered to Google Drive; checking whether a video is ready to go viral; growing an audience; when they want a song or clip downloaded (YouTube, Instagram, Facebook, TikTok, X, Reddit) and used; when they want a video critiqued or improved; or when they mention contentkit.
+description: Make finished videos, reels, posters, carousels and thumbnails locally with contentkit. Use whenever the user asks to make, edit or render a video, reel, short, TikTok, story, slideshow, birthday/wedding/party/event video, hotel/restaurant/product review, promo, remix-style or beat-synced edit, meme, funny or comedy edit, reaction, commentary, breakdown or analysis video, lyric or music video, poster, flyer, banner, carousel, thumbnail, or print file; meme/funny posters, comics, versus or text-post images; a shot list or shoot plan; hook ideas; lists of hotels, restaurants, cafes or sights in a city (Google Maps places: Kathmandu, Lalitpur, Bhaktapur, Chitwan, Pokhara); copying or remaking the edit of a reference/viral video; clipping long videos, podcasts, stream VODs or live streams (Twitch, YouTube, Kick) into Shorts/Reels/TikToks, Hindi or English, delivered to Google Drive; turning a YouTube tutorial, playlist or course videos into study notes / a study-guide PDF; checking whether a video is ready to go viral; growing an audience; when they want a song or clip downloaded (YouTube, Instagram, Facebook, TikTok, X, Reddit) and used; when they want a video critiqued or improved; or when they mention contentkit.
 ---
 
 # contentkit: local video and design studio
@@ -278,6 +278,20 @@ contentkit clip URL --brief brief.yaml         # campaign rules (length, credit,
 - **Look at 2-3 covers** (and `contentkit proof` on a clip) before saying they're done: check the
   layout (track/stack/fit) suits the content and the captions sit clear of faces. Fix with `--layout`.
 - After posting: `contentkit drive posted "<title words>"` moves it to `Posted/`.
+
+## Study guide from a tutorial or course ("make notes / a PDF from this playlist")
+
+```bash
+contentkit study "<video or playlist URL>"            # -> out/study/<course>/<course>.pdf (+ course.md)
+contentkit study URL --only 1-5 --lang English         # lesson range; notes language (default: the tutor's)
+contentkit study URL --depth concise                   # revision notes instead of full written lessons
+contentkit study ~/course-videos/                      # local files, in name order
+contentkit study URL --render-only                     # layout again from cache, no Claude calls
+```
+Notes follow the tutor's order, examples and wording; code and formulas are copied from screenshots;
+each lesson gets a review (summary, key terms, mistakes, practice questions, cheat sheet), and the
+book ends with a glossary and the answers. Cached per video: rerun the same command to resume or
+retry. Needs a logged-in `claude` CLI (or ANTHROPIC_API_KEY) and Chrome. Show the user the PDF pages.
 
 ## Growing an audience (what to tell the user when they'll post)
 
