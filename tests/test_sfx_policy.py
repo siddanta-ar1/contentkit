@@ -48,7 +48,7 @@ def test_v5_list_is_trimmed_to_the_rules():
     times = [c["at"] for c in kept]
     assert times == sorted(times)
     assert all(b - a >= sfx_policy.MIN_GAP for a, b in zip(times, times[1:]))
-    names = [sfx.ALIASES.get(c["name"], c["name"]) for c in kept]
+    names = [c["name"] for c in kept]
     assert all(a != b for a, b in zip(names, names[1:]))           # never the same sound twice in a row
     assert not any(sfx_policy.harsh_reason(c["name"]) for c in kept)
     assert {c["at"] for c, why in dropped if c["name"] == "impact"} == {0.0, 2.08}
@@ -107,6 +107,65 @@ def test_harsh_sounds_blocked_by_name_flag_tag_role_and_blocklist(tmp_path, monk
     cues = [{"name": "impact", "at": 0.0, "volume": 0.4, "kind": "scene", "scene": 0}]
     assert run(cues)[0] == []
     assert [c["name"] for c in run(cues, {"sfx_allow_harsh": True})[0]] == ["impact"]
+
+
+WHOOSH_LIB = {n: {"file": f"{n}.wav"} for n in ("whoosh", "swish", "swoosh-up", "reverse-whoosh", "pop", "ding")}
+
+
+def _changes(names, start=1.0, step=2.0):
+    return [{"name": n, "at": start + k * step, "volume": 0.4, "kind": "transition", "scene": k + 1}
+            for k, n in enumerate(names)]
+
+
+def test_same_transition_sound_rotates_within_its_family():
+    kept, dropped = run(_changes(["whoosh"] * 5), manifest=WHOOSH_LIB)
+    assert dropped == [] and len(kept) == 5                         # one cue per scene change survives
+    names = [c["name"] for c in kept]
+    assert names[0] == "whoosh" and all(a != b for a, b in zip(names, names[1:]))
+    assert set(names) <= {"whoosh", "swish", "swoosh-up", "reverse-whoosh"}
+    assert [c.get("rotated_from") for c in kept][1::2] == ["whoosh", "whoosh"]
+    assert "rotated whoosh->" in sfx_policy.summary(kept, dropped)
+
+
+def test_rotation_never_repeats_a_file_and_prefers_real_recordings():
+    lib = {"whoosh": {"file": "whoosh.wav"}, "swish": {"file": "swish.wav"},
+           "earshot/whoosh-1": {"file": "packs/earshot/whoosh-1.wav", "role": "whoosh"},
+           "earshot/whoosh-2": {"file": "packs/earshot/whoosh-2.wav", "role": "whoosh"}}
+    # with real takes, whoosh and swish both resolve through the role: the same sound, so neither is a rotation
+    assert sfx_policy._same_sound("whoosh", "swish", lib)
+    kept, dropped = run(_changes(["whoosh"] * 3), manifest=lib)
+    names = [c["name"] for c in kept]
+    assert dropped == [] and names == ["whoosh", "earshot/whoosh-1", "whoosh"]
+    keys = [sfx_policy._key(n, lib) for n in names]
+    assert all(a != b for a, b in zip(keys, keys[1:]))
+
+
+def test_no_alternative_in_the_library_drops_and_says_so():
+    kept, dropped = run(_changes(["whoosh"] * 3), manifest={"whoosh": {"file": "whoosh.wav"}})
+    assert [c["name"] for c in kept] == ["whoosh"]               # nothing to rotate to: the repeats go
+    assert len(dropped) == 2 and all("no alternative" in why for _, why in dropped)
+    kept, dropped = run(_changes(["boom", "boom"]), {"sfx_allow_harsh": True},
+                        manifest={"boom": {"file": "boom.wav"}, "vine-boom": {"file": "vb.wav"}})
+    assert [c["name"] for c in kept] == ["boom", "vine-boom"]
+    kept, _ = run(_changes(["whoosh", "whoosh"]), manifest=dict(WHOOSH_LIB, swish={"file": "s.wav", "harsh": True},
+                                                               **{"swoosh-up": {"file": "u.wav", "harsh": True},
+                                                                  "reverse-whoosh": {"file": "r.wav", "harsh": True}}))
+    assert len(kept) == 1                                           # harsh alternatives are not rotation targets
+
+
+def test_subscription_launch_keeps_one_cue_per_scene_change(monkeypatch, tmp_path):
+    from pathlib import Path
+    monkeypatch.setattr(sfx, "LIBRARY", tmp_path)
+    monkeypatch.setattr(sfx, "list_sfx", lambda: dict(WHOOSH_LIB, boom={"file": "boom.wav"}))
+    recipe = yaml.safe_load((Path(__file__).parent.parent / "examples/video/subscription-launch.yaml").read_text())
+    res = sfx_policy.lint(recipe)
+    scenes, trans, starts, _ = video.plan(recipe, 0)
+    changes = sum(1 for c in res["cues"] if c["kind"] == "transition")
+    assert changes == len(scenes) - 1
+    kept_t = [c for c in res["kept"] if c["kind"] == "transition"]
+    assert len(kept_t) == changes and not [d for d in res["dropped"] if d[0]["kind"] == "transition"]
+    names = [c["name"] for c in res["kept"]]
+    assert all(a != b for a, b in zip(names, names[1:]))
 
 
 def test_policy_off_keeps_everything():

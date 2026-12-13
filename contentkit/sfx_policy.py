@@ -4,7 +4,10 @@ Why: hand-built promos stacked 86 cues in 58 s (ticks, pops, whips and "Bump"/"D
 An editor uses few sounds, each with a job. The rules:
 
   * at most one transition cue per scene change
-  * never the same sound twice in a row (aliases count as the same sound: swish = whoosh)
+  * never the same sound (file) twice in a row. A transition cue that would repeat its neighbour is rotated to
+    another library sound of the same family (whoosh -> swish, swoosh-up, real recordings of the role ...); it is
+    dropped only when the library has no alternative. Other repeats are dropped. Names that resolve through a
+    role's recordings (whoosh and swish once real whoosh takes exist) count as one sound
   * no two cues closer than MIN_GAP (0.6 s)
   * a cue budget: `sfx_budget` from the recipe, else max(3, number of scenes)
   * harsh sounds (impact, boom, hit, thud, bump, dhung, slam ...; a library entry with `harsh: true` or a harsh
@@ -14,7 +17,7 @@ An editor uses few sounds, each with a job. The rules:
 
 Dropping is deterministic: harsh first, then extra transition cues, then the rest by priority (the hook cue
 first, then one cue per scene change in time order, then in-scene cues loudest first) against the gap, repeat and
-budget rules. Every dropped cue is reported with its reason.
+budget rules. Every dropped cue is reported with its reason; a rotated cue keeps "rotated_from".
 
 Cue dicts: {"name", "at" (seconds in the edit), "volume", "kind": "transition" | "scene", "scene": index}.
 """
@@ -83,9 +86,51 @@ def harsh_reason(name, manifest=None, blocked=()):
     return None
 
 
-def _same_sound(a, b):
-    alias = _sfx.ALIASES
-    return a == b or alias.get(a, a) == alias.get(b, b)
+def _role_of(name, manifest):
+    role = name if name in _sfx.ROLES else _sfx.ALIASES.get(name)
+    return role or (manifest.get(name) or {}).get("role") or _sfx._role(Path(str(name)).name)
+
+
+def _key(name, manifest):
+    """What a name plays: a role whose recordings it resolves through, else its library file, else the name."""
+    role = name if name in _sfx.ROLES else _sfx.ALIASES.get(name)
+    if role and any(v.get("role") == role for v in manifest.values()):
+        return ("role", role)
+    entry = manifest.get(name)
+    return ("file", entry["file"]) if entry and entry.get("file") else ("name", name)
+
+
+def _same_sound(a, b, manifest=None):
+    return a == b or _key(a, manifest or {}) == _key(b, manifest or {})
+
+
+def alternatives(name, manifest, allow_harsh=False, blocked=()):
+    """Library sounds of `name`'s family, in rotation order: the role name, its real recordings, its aliases, then
+    other sounds filed under the role. `name` itself is included (rotation starts after it)."""
+    fam = _role_of(name, manifest)
+    if not fam:
+        return []
+    takes = sorted(k for k, v in manifest.items() if v.get("role") == fam)
+    alias = sorted(k for k in manifest if _sfx.ALIASES.get(k) == fam)
+    other = sorted(k for k in manifest if _role_of(k, manifest) == fam)
+    out = []
+    for k in ([fam] if fam in manifest or takes else []) + takes + alias + other + [name]:
+        if k not in out and (allow_harsh or not harsh_reason(k, manifest, blocked)):
+            out.append(k)
+    return out
+
+
+def _rotate(cue, prev, nxt, manifest, allow_harsh, blocked):
+    """Another sound of the cue's family that differs from both neighbours, or None."""
+    alts = alternatives(cue["name"], manifest, allow_harsh, blocked)
+    if cue["name"] not in alts:
+        return None
+    k = alts.index(cue["name"])
+    near = [n["name"] for n in (prev, nxt) if n is not None]
+    for alt in alts[k + 1:] + alts[:k]:
+        if not _same_sound(alt, cue["name"], manifest) and not any(_same_sound(alt, n, manifest) for n in near):
+            return alt
+    return None
 
 
 def apply(cues, recipe, n_scenes, manifest=None, blocked=None):
@@ -129,6 +174,7 @@ def apply(cues, recipe, n_scenes, manifest=None, blocked=None):
     gap = float(recipe.get("sfx_min_gap", MIN_GAP))
     rank = {id(c): k for k, c in enumerate(order)}
     repeats = set()        # dropped for good: the same sound as its neighbour
+    norot = set()          # transition cues that found no alternative in the library
     while True:
         kept, why = [], {}
         for c in order:    # greedy by priority against the budget and the gap
@@ -143,19 +189,35 @@ def apply(cues, recipe, n_scenes, manifest=None, blocked=None):
         kept.sort(key=lambda c: c["at"])
         # same sound twice in a row: in each disjoint pair the lower-priority cue goes, then the freed budget
         # is refilled (a cue in between can now separate the rest) and the list is checked again
-        newly, k = [], 0
+        # A transition cue that loses is rotated to another sound of its family instead, when the library has one
+        newly, rotated, k = [], False, 0
         while k < len(kept) - 1:
             x, y = kept[k], kept[k + 1]
-            if _same_sound(x["name"], y["name"]):
-                newly.append(y if rank[id(y)] > rank[id(x)] else x)
+            if _same_sound(x["name"], y["name"], manifest):
+                lose = y if rank[id(y)] > rank[id(x)] else x
+                j = kept.index(lose)
+                alt = None
+                if lose.get("kind") == "transition":
+                    alt = _rotate(lose, kept[j - 1] if j else None, kept[j + 1] if j + 1 < len(kept) else None,
+                                  manifest, allow_harsh, blocked)
+                if alt:
+                    lose.setdefault("rotated_from", lose["name"])
+                    lose["name"] = alt
+                    rotated = True
+                else:
+                    if lose.get("kind") == "transition":
+                        norot.add(id(lose))
+                    newly.append(lose)
                 k += 2
             else:
                 k += 1
-        if not newly:
+        if not newly and not rotated:
             break
         repeats.update(id(c) for c in newly)
     dropped += [(c, why[id(c)]) for c in order if id(c) in why]
-    dropped += [(c, "same sound as its neighbour") for c in order if id(c) in repeats]
+    dropped += [(c, "same sound as its neighbour" + (" (no alternative of its family in the library)"
+                                                      if id(c) in norot else ""))
+                for c in order if id(c) in repeats]
     dropped.sort(key=lambda d: (d[0]["at"], d[0]["name"]))
     return kept, dropped
 
@@ -185,14 +247,16 @@ def violations(cues, recipe, n_scenes, manifest=None, blocked=None):
     for a, b in zip(cues, cues[1:]):
         if b["at"] - a["at"] < gap:
             out.append(f"{a['at']:6.2f}s {a['name']} -> {b['at']:.2f}s {b['name']}: {b['at'] - a['at']:.2f} s apart")
-        if _same_sound(a["name"], b["name"]):
+        if _same_sound(a["name"], b["name"], manifest):
             out.append(f"{a['at']:6.2f}s {a['name']} twice in a row")
     return out
 
 
 def summary(kept, dropped):
+    rot = [c for c in kept if c.get("rotated_from")]
+    rot = ("; rotated " + ", ".join(f"{c['rotated_from']}->{c['name']}@{c['at']:.2f}s" for c in rot)) if rot else ""
     if not dropped:
-        return f"sfx policy: {len(kept)} cues, none dropped"
+        return f"sfx policy: {len(kept)} cues, none dropped{rot}"
     why = {}
     for _, r in dropped:
         key = r.split(" (")[0]
@@ -200,7 +264,7 @@ def summary(kept, dropped):
     names = ", ".join(f"{c['name']}@{c['at']:.2f}s" for c, _ in dropped[:12])
     more = f" (+{len(dropped) - 12} more)" if len(dropped) > 12 else ""
     return (f"sfx policy: kept {len(kept)} of {len(kept) + len(dropped)} cues; dropped "
-            + "; ".join(f"{n} {k}" for k, n in why.items()) + f": {names}{more}")
+            + "; ".join(f"{n} {k}" for k, n in why.items()) + f": {names}{more}{rot}")
 
 
 def lint(recipe, voice_end=0.0):
@@ -227,6 +291,7 @@ def lint_report(res):
         lines += [f"  {c['at']:6.2f}s {c['name']:<18} {why}" for c, why in res["dropped"]]
     lines.append(f"trimmed plan ({len(res['kept'])} cues):")
     lines += [f"  {c['at']:6.2f}s {c['name']:<18} vol {float(c['volume']):.2f}  {c.get('kind', 'scene')}"
+              + (f"  (rotated from {c['rotated_from']})" if c.get("rotated_from") else "")
               for c in res["kept"]]
     return "\n".join(lines)
 
