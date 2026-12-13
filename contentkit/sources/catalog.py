@@ -74,6 +74,17 @@ add("lucide", "icons", "Lucide", "https://lucide.dev/", "built", "ISC", "yes", "
 add("phosphor", "icons", "Phosphor Icons", "https://phosphoricons.com/", "built", "MIT", "yes", "via Iconify (ph:)")
 add("simple-icons", "icons", "Simple Icons (brand logos)", "https://simpleicons.org/", "reference", "CC0 (logos are trademarks)",
     "check", "brand marks: only to say 'find us on X', never to imply endorsement")
+add("svgl", "logos", "svgl brand logos", "https://svgl.app/api", "built",
+    "trademark (logo belongs to its company)", "check",
+    "~700 SVG marks + wordmarks; `contentkit find logo <name>`; strict mode: download only with --nominative "
+    "(the piece refers to that company); testing mode: usable, trademark recorded")
+add("pureadmin", "icons", "icons.pureadmin.io", "https://icons.pureadmin.io/", "built",
+    "per set (MIT, Apache, ISC, CC BY 4.0 for Font Awesome / Solar)", "check",
+    "secondary icon search after Iconify: `contentkit icon search <q> --source pureadmin`; licence from "
+    "contentkit's SET_LICENCE table; strict mode drops sets not in it (e.g. remix)")
+add("zenora-ui", "ui code", "Zenora UI components", "https://zenora-ui.vercel.app/", "built",
+    "none stated (all rights reserved by default)", "no",
+    "42 animated React/TSX components; `contentkit ui list|get`; reference only in strict mode (REFERENCE-ONLY.md)")
 add("dicebear", "avatars", "DiceBear avatars", "https://www.dicebear.com/", "built", "per style (several CC0)", "check",
     "placeholder people for mockups; contentkit marks CC0 styles")
 add("undraw", "illustrations", "unDraw", "https://undraw.co/license", "manual", "unDraw license (free, no credit)", "yes",
@@ -108,7 +119,8 @@ add("bbc-sfx", "sfx", "BBC Sound Effects", "https://sound-effects.bbcrewind.co.u
     "no", "personal / educational only")
 # fonts and type
 add("fontsource", "fonts", "Fontsource API", "https://fontsource.org/docs/api/fonts", "built", "mostly SIL OFL 1.1",
-    "yes", "1,900+ families by name, no key; contentkit fetches missing brand fonts automatically")
+    "yes", "1,900+ families by name, no key; contentkit fetches missing brand fonts automatically; "
+    "`contentkit font search --subset devanagari`; fonts.pairings() for Devanagari + Latin")
 add("google-fonts", "fonts", "Google Fonts (google/fonts)", "https://github.com/google/fonts", "library", "OFL / Apache",
     "yes", "lts-studio brand_system pulls full families from GitHub")
 add("bunny-fonts", "fonts", "Bunny Fonts", "https://fonts.bunny.net/", "reference", "same files as Google Fonts", "yes",

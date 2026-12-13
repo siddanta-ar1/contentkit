@@ -28,6 +28,18 @@ CACHE = Path(os.environ.get("CONTENTKIT_SOURCES", Path.home() / ".contentkit" / 
 JSON_TTL = 24 * 3600          # Pixabay asks for 24 h caching; the same suits everyone
 
 
+def license_mode():
+    """CONTENTKIT_LICENSE_MODE: "testing" (default) records licences but refuses nothing for licence reasons;
+    "strict" applies the client rules (trademarks need a nominative reason, unknown icon sets and unlicensed
+    code are refused). Applies to the svgl, pureadmin and zenora sources; older providers keep their filters."""
+    m = os.environ.get("CONTENTKIT_LICENSE_MODE", "testing").strip().lower()
+    return "strict" if m == "strict" else "testing"
+
+
+def strict():
+    return license_mode() == "strict"
+
+
 class SourceError(RuntimeError):
     pass
 
@@ -124,9 +136,14 @@ USES = {"client": CLIENT_OK, "meme": CLIENT_OK | {"template", "platform"},
         "personal": CLIENT_OK | {"template", "platform", "by-nc", "by-nd", "by-nc-sa", "by-nc-nd"}}
 
 
-def allowed(license_id, use="client"):
+def allowed(license_id, use="client", mode=None):
+    """May a file with this licence be used for `use`? In testing mode (the default) every licence passes; the
+    licence is still recorded in the sidecar so strict mode can be switched on later. mode="strict" asks what
+    the strict rules would say regardless of the environment."""
     if use not in USES:
         raise SourceError(f"unknown use '{use}': client, meme or personal")
+    if (mode or license_mode()) != "strict":
+        return True
     return license_id in USES[use]
 
 
@@ -157,8 +174,12 @@ class Asset:
         who = f" by {self.author}" if self.author else ""
         return f"\"{self.title or self.kind}\"{who} ({self.source}, {lic}) {self.page}".strip()
 
-    def ok(self, use="client"):
-        return allowed(self.license, use)
+    @property
+    def trademark(self):
+        return bool(self.extra.get("trademark"))
+
+    def ok(self, use="client", mode=None):
+        return allowed(self.license, use, mode)
 
 
 def fetch(asset, folder=None, headers=None):
@@ -176,10 +197,16 @@ def fetch(asset, folder=None, headers=None):
         tmp.write_bytes(data)
         tmp.rename(path)
     asset.path = str(path)
-    meta = {k: v for k, v in asdict(asset).items() if k not in ("path",)}
-    meta.update(needs_credit=asset.needs_credit, credit=asset.credit(), fetched=time.strftime("%Y-%m-%d"))
-    Path(str(path) + ".license.json").write_text(json.dumps(meta, indent=2))
+    write_sidecar(path, asset)
     return path
+
+
+def write_sidecar(path, asset, **more):
+    """Write `<path>.license.json` for an asset (also used for files saved without fetch, e.g. code)."""
+    meta = {k: v for k, v in asdict(asset).items() if k not in ("path",)}
+    meta.update(needs_credit=asset.needs_credit, credit=asset.credit(), fetched=time.strftime("%Y-%m-%d"),
+                license_mode=license_mode(), client_ok=asset.ok("client", mode="strict"), **more)
+    Path(str(path) + ".license.json").write_text(json.dumps(meta, indent=2))
 
 
 def license_of(path):

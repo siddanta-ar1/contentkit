@@ -5,7 +5,7 @@ Plan        shotlist, hooks, reference, reverse, places
 Video       video, recipe, edit, template, cut, textcut, captions, proof, analyze
 Audio       beats, clean, master, tts, sfx
 Clipping    clip, drive
-Assets      fetch, canva, formats, sources, find, icon, meme, font, palette
+Assets      fetch, canva, formats, sources, find, icon, meme, font, ui, palette
 Setup       skill, private, config, rea
 """
 import argparse
@@ -630,10 +630,12 @@ def cmd_rea(a):
 
 
 def cmd_sources(a):
-    from .sources import catalog, key
+    from .sources import catalog, key, license_mode
     if a.action == "table":
         print(catalog.table())
         return
+    print(f"licence mode: {license_mode()} (CONTENTKIT_LICENSE_MODE=testing|strict; testing records licences "
+          f"but refuses nothing)")
     for c in catalog.C:
         if a.action == "status" and c["status"] not in ("built", "key"):
             continue
@@ -644,17 +646,35 @@ def cmd_sources(a):
 
 def cmd_find(a):
     from . import sources
-    hits = sources.find(a.kind, a.query, n=a.n, use=a.use, source=a.source)
+    try:
+        hits = sources.find(a.kind, a.query, n=a.n, use=a.use, source=a.source)
+    except sources.SourceError as e:
+        raise SystemExit(str(e))
     for k, h in enumerate(hits):
+        if h.trademark:
+            print(f"{k:>2}  {h.source:<10} trademark  {h.title[:50]}  ({h.extra['license_text']})\n    {h.url}")
+            continue
         print(f"{k:>2}  {h.source:<10} {h.license:<10} {h.width}x{h.height} {h.duration:>5.1f}s  {h.title[:50]}"
               f"\n    {h.page or h.url}")
     for k in a.get or []:
-        p = sources.get(hits[k], a.output)
+        try:
+            p = sources.get(hits[k], a.output, nominative=a.nominative)
+        except sources.SourceError as e:
+            raise SystemExit(str(e))
         print(f"saved {p}" + (f"\n  credit: {hits[k].credit()}" if hits[k].needs_credit else ""))
 
 
 def cmd_icon(a):
     from .sources import icons
+    if a.name == "search" or a.source == "pureadmin":
+        query = a.query if a.name == "search" else a.name
+        if not query:
+            raise SystemExit("contentkit icon search <words> [--source iconify|pureadmin]")
+        if a.source == "pureadmin":
+            return _icon_pureadmin(a, query)
+        for name, lic in icons.search(query, a.n):
+            print(f"{name:<40} {lic}")
+        return
     if ":" not in a.name:
         for name, lic in icons.search(a.name, a.n):
             print(f"{name:<40} {lic}")
@@ -691,9 +711,56 @@ def cmd_palette(a):
     print(f"text on {base}: {D.best_text(base)}  (APCA Lc {D.apca(D.best_text(base), base):.0f})")
 
 
+def _icon_pureadmin(a, query):
+    from .sources import pureadmin
+    from .sources.base import fetch
+    hits = pureadmin.search(query, a.n)
+    for k, h in enumerate(hits):
+        att = f"  [{h.extra['attribution']}]" if h.extra.get("attribution") else ""
+        print(f"{k:>2}  {h.extra['icon_set']:<12} {h.extra['style'] or '':<10} {h.license:<10} {h.extra['name']}{att}")
+    for k in a.get or []:
+        h = hits[k]
+        if a.output and a.output.endswith(".png"):
+            pureadmin.png(h, a.size, a.color).save(a.output)
+            print(a.output)
+        else:
+            print(f"saved {fetch(h, a.output)}")
+
+
 def cmd_font(a):
     from .sources import fonts
-    print(fonts.get(a.family, a.weight, "italic" if a.italic else "normal", a.subset))
+    if a.family == "search":
+        try:
+            rows = fonts.search(" ".join(a.query), a.subset, a.variable, a.category, a.weight, a.n)
+        except fonts.SourceError as e:
+            raise SystemExit(str(e))
+        if a.json:
+            print(json.dumps(rows, indent=2))
+            return
+        for r in rows:
+            print(f"{r['family']:<28} {r['id']:<26} {'variable' if r['variable'] else 'static':<9} "
+                  f"{r['license']:<8} w {','.join(map(str, r['weights']))}  [{', '.join(r['subsets'])}]")
+        return
+    if a.family == "pairings":
+        for p in fonts.pairings():
+            print(f"{p['devanagari']:<24} + {p['latin']:<16} {p['role']}")
+        return
+    print(fonts.get(a.family, a.weight or 400, "italic" if a.italic else "normal", a.subset))
+
+
+def cmd_ui(a):
+    from .sources import zenora
+    try:
+        if a.action == "list":
+            for c in zenora.components(a.category):
+                print(f"{c['slug']:<26} {c['category']:<12} {c['name']}  -  {c['description'][:70]}")
+            return
+        if not a.slug:
+            raise SystemExit("contentkit ui get <slug> -o <dir>")
+        folder = zenora.get(a.slug, a.output or "zenora-ui")
+    except zenora.SourceError as e:
+        raise SystemExit(str(e))
+    print(f"{folder}\n({zenora.NOTICE})")
 def cmd_remake(a):
     from . import viggle
     prompt = Path(a.prompt_file).read_text().strip() if a.prompt_file else a.prompt
@@ -1030,16 +1097,21 @@ def main(argv=None):
     s.add_argument("action", nargs="?", default="list", choices=["list", "status", "table"])
 
     s = cmd("find", cmd_find, "search free images, video, audio, art, memes, GIFs (licence-checked)")
-    s.add_argument("kind", choices=["image", "video", "audio", "sfx", "art", "space", "meme", "gif"])
+    s.add_argument("kind", choices=["image", "video", "audio", "sfx", "art", "space", "meme", "gif", "logo", "icon"])
     s.add_argument("query")
     s.add_argument("-n", type=int, default=10)
     s.add_argument("--use", default="client", choices=["client", "meme", "personal"])
     s.add_argument("--source", help="one provider, e.g. openverse, wikimedia, pexels")
     s.add_argument("--get", type=int, nargs="*", help="download these result numbers")
     s.add_argument("-o", "--output", help="folder for --get (default ~/.contentkit/sources)")
+    s.add_argument("--nominative", action="store_true",
+                   help="logos: the piece genuinely refers to that company (needed in strict licence mode; recorded)")
 
-    s = cmd("icon", cmd_icon, "search Iconify icons, or render one ('mdi:truck-fast') to PNG")
-    s.add_argument("name")
+    s = cmd("icon", cmd_icon, "search icons (Iconify, or --source pureadmin), or render one ('mdi:truck-fast') to PNG")
+    s.add_argument("name", help="an icon name like mdi:truck-fast, search words, or 'search'")
+    s.add_argument("query", nargs="?", help="with 'search': the words to look for")
+    s.add_argument("--source", default="iconify", choices=["iconify", "pureadmin"])
+    s.add_argument("--get", type=int, nargs="*", help="pureadmin: download these result numbers (SVG, or PNG with -o x.png)")
     s.add_argument("-o", "--output")
     s.add_argument("--size", type=int, default=512)
     s.add_argument("--color", default="#ffffff")
@@ -1056,11 +1128,22 @@ def main(argv=None):
                                                                "tetradic", "monochrome"])
     s.add_argument("-n", type=int, default=5)
 
-    s = cmd("font", cmd_font, "download any open font by name (Fontsource)")
-    s.add_argument("family")
-    s.add_argument("--weight", type=int, default=400)
+    s = cmd("font", cmd_font, "download any open font by name, or `font search` / `font pairings` (Fontsource)")
+    s.add_argument("family", help="a family name, 'search' or 'pairings'")
+    s.add_argument("query", nargs="*", help="with 'search': words in the family name (optional)")
+    s.add_argument("--weight", type=int, help="download: weight (default 400); search: families that have it")
     s.add_argument("--italic", action="store_true")
     s.add_argument("--subset", help="latin (default), latin-ext, devanagari ...")
+    s.add_argument("--variable", action="store_true", help="search: variable fonts only")
+    s.add_argument("--category", choices=["sans-serif", "serif", "display", "handwriting", "monospace"])
+    s.add_argument("-n", type=int, default=20)
+    s.add_argument("--json", action="store_true")
+
+    s = cmd("ui", cmd_ui, "Zenora UI React components: list, or save one's code (licence unknown: recorded)")
+    s.add_argument("action", choices=["list", "get"])
+    s.add_argument("slug", nargs="?")
+    s.add_argument("--category")
+    s.add_argument("-o", "--output", help="folder for get (default ./zenora-ui)")
 
     s = cmd("remake", cmd_remake, "Viggle Remake: replace the people in a video with character images")
     s.add_argument("video", help="driving video (5-16 s, or up to 60 s with --mode agent)")

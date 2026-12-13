@@ -8,7 +8,7 @@
 The catalog of everything researched (built, needs a key, manual, excluded) is in catalog.py and docs/sources.md.
 """
 from . import catalog
-from .base import Asset, SourceError, allowed, credits_for, fetch, key, license_of
+from .base import Asset, SourceError, allowed, credits_for, fetch, key, license_mode, license_of, strict
 
 # providers tried in order for each kind; keyed providers are skipped when their key is missing
 ORDER = {
@@ -20,6 +20,8 @@ ORDER = {
     "space": ["nasa"],
     "meme": ["memegen", "imgflip"],
     "gif": ["giphy"],
+    "logo": ["svgl"],          # brand marks: listed always, flagged trademark (see svgl.py)
+    "icon": ["pureadmin"],     # Iconify has its own path (icons.py / `contentkit icon`)
 }
 KEYS = {"pexels": "PEXELS_API_KEY", "pixabay": "PIXABAY_API_KEY", "unsplash": "UNSPLASH_ACCESS_KEY",
         "giphy": "GIPHY_API_KEY", "jamendo": "JAMENDO_CLIENT_ID"}
@@ -48,7 +50,8 @@ def find(kind, query, n=10, use="client", source=None, **kw):
         if name == "openverse" and kind == "sfx":
             args.setdefault("license", "cc0")
         try:
-            hits = [a for a in fn(query, **args) if a.url and a.ok(use)]
+            # logos are always listed (flagged trademark); get() decides whether they may be downloaded
+            hits = [a for a in fn(query, **args) if a.url and (a.trademark or a.ok(use))]
         except SourceError as e:
             errors.append(str(e))
             continue
@@ -60,7 +63,14 @@ def find(kind, query, n=10, use="client", source=None, **kw):
     return out[:n]
 
 
-def get(asset, folder=None):
+def get(asset, folder=None, nominative=False):
+    """Download an asset with its licence sidecar. Trademarks (svgl logos) need nominative=True in strict mode:
+    the piece genuinely refers to that company ("available on Google Play"); the choice is recorded."""
+    if asset.trademark:
+        if strict() and not nominative:
+            raise SourceError(f"{asset.title} is a trademark: in strict licence mode a logo is only for nominative "
+                              f"use (the video refers to that company); pass --nominative / nominative=True")
+        asset.extra["nominative_use"] = bool(nominative)
     path = fetch(asset, folder)
     if asset.source == "unsplash":
         from .providers import unsplash_used

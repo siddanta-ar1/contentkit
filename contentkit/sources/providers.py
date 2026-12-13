@@ -7,7 +7,7 @@ Free key:      pexels, pixabay, unsplash, giphy, jamendo, calendarific, freesoun
 import html
 import re
 
-from .base import Asset, SourceError, get_bytes, get_json, need_key, norm_license, q
+from .base import Asset, SourceError, get_bytes, get_json, need_key, norm_license, q, strict
 
 
 def _strip(s):
@@ -20,7 +20,7 @@ def openverse(query, kind="image", n=20, use="client", **kw):
     """CC / public-domain images and audio from Flickr, Wikimedia, museums, Freesound, Jamendo ...
     `use=client` asks Openverse for commercial-and-modifiable licences only."""
     params = {"q": query, "page_size": min(n, 20), "mature": "false"}
-    if use == "client":
+    if use == "client" and strict():
         params["license_type"] = "commercial,modification"
     if kw.get("license"):
         params["license"] = kw["license"]                 # e.g. cc0
@@ -306,3 +306,11 @@ PROVIDERS = {
     "nasa": nasa, "memegen": memegen_templates, "imgflip": imgflip, "pexels": pexels, "pixabay": pixabay,
     "unsplash": unsplash, "giphy": giphy, "jamendo": jamendo,
 }
+
+
+def _late():
+    from . import pureadmin, svgl
+    PROVIDERS.update(svgl=svgl.search, pureadmin=pureadmin.search)
+
+
+_late()

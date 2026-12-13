@@ -169,6 +169,12 @@ within a second. Cut so the payoff is the last thing; don't explain the joke on 
 - **Colour:** `contentkit palette "#hex"` or `palette photo.jpg` (OKLCH harmony, tint scale, readable text colour).
 - **Memes:** `contentkit meme templates`, `meme make drake "top" "bottom"`: our own posts only, never client ads.
 - **Sound:** `contentkit sfx openverse` fills every role with real CC0 recordings (no key).
+- **Font discovery:** `contentkit font search --subset devanagari [--variable --category serif --weight 700]`;
+  `contentkit font pairings` lists tested Devanagari + Latin pairs.
+- **Logos:** `contentkit find logo "google play" --get 0 [--nominative]` (svgl.app; trademarks, only where the
+  piece refers to that company). **More icons:** `contentkit icon search truck --source pureadmin`.
+- **UI code:** `contentkit ui list` / `ui get <slug> -o dir` (Zenora UI React components; no licence stated).
+- Licence mode: `CONTENTKIT_LICENSE_MODE=testing` (default, nothing refused, licences recorded) or `strict`.
 - `contentkit sources status` shows what is ready and which free key switches on more.
 
 ## Footage fixes and meme placement (video scenes)

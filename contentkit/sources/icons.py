@@ -8,7 +8,7 @@ import re
 
 from PIL import Image
 
-from .base import CACHE, SourceError, get_bytes, get_json, norm_license, q
+from .base import CACHE, SourceError, get_bytes, get_json, norm_license, q, strict
 
 API = "https://api.iconify.design"
 CLIENT_SETS = {"mdi", "tabler", "lucide", "ph", "carbon", "iconoir", "mingcute", "solar", "ri", "material-symbols",
@@ -40,7 +40,7 @@ def search(query, n=24, prefixes=None, use="client"):
         lic, info = license_of(prefix)
         if info.get("palette"):                     # multi-colour set
             continue
-        if use == "client" and lic not in ("cc0", "mit", "apache-2.0", "ofl", "by", "by-sa"):
+        if use == "client" and strict() and lic not in ("cc0", "mit", "apache-2.0", "ofl", "by", "by-sa"):
             continue
         good.append(((prefix not in CLIENT_SETS, lic in ("by", "by-sa")), name, lic))
     good.sort(key=lambda t: t[0])   # known sets first, then licences that need no credit

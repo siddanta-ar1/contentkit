@@ -116,6 +116,9 @@ Put them in `~/.contentkit/keys.env` as `NAME=value`:
 | [Lucide](https://lucide.dev/) | icons | built | ISC | yes | via Iconify |
 | [Phosphor Icons](https://phosphoricons.com/) | icons | built | MIT | yes | via Iconify (ph:) |
 | [Simple Icons (brand logos)](https://simpleicons.org/) | icons | reference | CC0 (logos are trademarks) | check | brand marks: only to say 'find us on X', never to imply endorsement |
+| [svgl brand logos](https://svgl.app/api) | logos | built | trademark (logo belongs to its company) | check | ~700 SVG marks + wordmarks; `contentkit find logo <name>`; strict mode: download only with --nominative (the piece refers to that company); testing mode: usable, trademark recorded |
+| [icons.pureadmin.io](https://icons.pureadmin.io/) | icons | built | per set (MIT, Apache, ISC, CC BY 4.0 for Font Awesome / Solar) | check | secondary icon search after Iconify: `contentkit icon search <q> --source pureadmin`; licence from contentkit's SET_LICENCE table; strict mode drops sets not in it (e.g. remix) |
+| [Zenora UI components](https://zenora-ui.vercel.app/) | ui code | built | none stated (all rights reserved by default) | no | 42 animated React/TSX components; `contentkit ui list|get`; reference only in strict mode (REFERENCE-ONLY.md) |
 | [DiceBear avatars](https://www.dicebear.com/) | avatars | built | per style (several CC0) | check | placeholder people for mockups; contentkit marks CC0 styles |
 | [unDraw](https://undraw.co/license) | illustrations | manual | unDraw license (free, no credit) | yes | colourable SVG scenes; no bulk scraping or competing library |
 | [Open Peeps / Humaaans](https://www.openpeeps.com/) | illustrations | manual | CC0 | yes |  |
@@ -133,7 +136,7 @@ Put them in `~/.contentkit/keys.env` as `NAME=value`:
 | [Mixkit](https://mixkit.co/free-sound-effects/) | sfx | manual | Mixkit licence | yes | free in videos; no redistribution or bulk download |
 | [Zapsplat](https://www.zapsplat.com/) | sfx | excluded | free tier needs credit | credit | credit on every use and download limits: ruled out for automation |
 | [BBC Sound Effects](https://sound-effects.bbcrewind.co.uk/) | sfx | excluded | RemArc (non-commercial) | no | personal / educational only |
-| [Fontsource API](https://fontsource.org/docs/api/fonts) | fonts | built | mostly SIL OFL 1.1 | yes | 1,900+ families by name, no key; contentkit fetches missing brand fonts automatically |
+| [Fontsource API](https://fontsource.org/docs/api/fonts) | fonts | built | mostly SIL OFL 1.1 | yes | 1,900+ families by name, no key; contentkit fetches missing brand fonts automatically; `contentkit font search --subset devanagari`; fonts.pairings() for Devanagari + Latin |
 | [Google Fonts (google/fonts)](https://github.com/google/fonts) | fonts | library | OFL / Apache | yes | lts-studio brand_system pulls full families from GitHub |
 | [Bunny Fonts](https://fonts.bunny.net/) | fonts | reference | same files as Google Fonts | yes | GDPR-friendly CSS host for websites |
 | [Modular type scales](https://typescale.com/) | type | built | - | yes | designkit.type_scale() |

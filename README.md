@@ -40,6 +40,7 @@ upload of client material.
 - [Python API](#python-api)
 - [Design rules built in](#design-rules-built-in)
 - [Project layout](#project-layout)
+- [Design sources: fonts, logos, icons, UI code](#design-sources-fonts-logos-icons-ui-code)
 - [Licenses and credits](#licenses-and-credits)
 - [Specs and sources](#specs-and-sources)
 - [Troubleshooting](#troubleshooting)
@@ -888,6 +889,29 @@ examples/
   assets/photos/             CC0 photography (see CREDITS.md)
 docs/                        README images
 ```
+
+## Design sources: fonts, logos, icons, UI code
+
+```bash
+contentkit font search --subset devanagari --variable --category sans-serif --weight 700 -n 20 [--json]
+contentkit font pairings                       # tested Devanagari + Latin pairs (Mukta + Inter, ...)
+contentkit find logo "google play" [--get 0 --nominative]     # svgl.app brand marks (SVG + wordmarks)
+contentkit icon search truck --source pureadmin [--get 0 -o truck.png]   # second icon source after Iconify
+contentkit ui list [--category Typography]     # Zenora UI: 42 animated React/TSX components
+contentkit ui get text-scramble -o ./ui        # saves the .tsx files, props.json and licence sidecars
+```
+
+Python: `sources.fonts.search(...)`, `fonts.pairings()`, `fonts.pick_pairing()`, `sources.svgl.search/mentions/logo`,
+`sources.pureadmin.search/png`, `sources.zenora.components/get`.
+
+**Licence mode.** `CONTENTKIT_LICENSE_MODE=testing` (default) refuses nothing for licence reasons: every source,
+every licence, logos and unlicensed code are usable, and the licence is still written to `<file>.license.json`
+(`license`, `client_ok` = the strict verdict, `license_mode`, attribution). `CONTENTKIT_LICENSE_MODE=strict` applies
+the client rules everywhere `Asset.ok()` is used (find, sfx, fonts, the studio's harvest): no NC/ND, svgl logos are
+trademarks downloadable only with `--nominative` (the piece genuinely refers to that company: "available on
+Google Play"), pureadmin sets missing from `SET_LICENCE` are dropped (Font Awesome Free and Solar are CC BY 4.0 and
+carry an attribution string), and Zenora code (no licence stated, all rights reserved by default) is saved with a
+`REFERENCE-ONLY.md`. `contentkit sources` shows the mode and each provider's licence position.
 
 ## Licenses and credits
 

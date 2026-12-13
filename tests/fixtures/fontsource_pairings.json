@@ -1,0 +1,257 @@
+{
+ "mukta": {
+  "id": "mukta",
+  "family": "Mukta",
+  "subsets": [
+   "devanagari",
+   "latin",
+   "latin-ext"
+  ],
+  "weights": [
+   200,
+   300,
+   400,
+   500,
+   600,
+   700,
+   800
+  ],
+  "styles": [
+   "normal"
+  ],
+  "variable": false,
+  "category": "sans-serif",
+  "license": "OFL-1.1"
+ },
+ "inter": {
+  "id": "inter",
+  "family": "Inter",
+  "subsets": [
+   "cyrillic",
+   "cyrillic-ext",
+   "greek",
+   "greek-ext",
+   "latin",
+   "latin-ext",
+   "vietnamese"
+  ],
+  "weights": [
+   100,
+   200,
+   300,
+   400,
+   500,
+   600,
+   700,
+   800,
+   900
+  ],
+  "styles": [
+   "italic",
+   "normal"
+  ],
+  "variable": true,
+  "category": "sans-serif",
+  "license": "OFL-1.1"
+ },
+ "noto-sans-devanagari": {
+  "id": "noto-sans-devanagari",
+  "family": "Noto Sans Devanagari",
+  "subsets": [
+   "devanagari",
+   "latin",
+   "latin-ext"
+  ],
+  "weights": [
+   100,
+   200,
+   300,
+   400,
+   500,
+   600,
+   700,
+   800,
+   900
+  ],
+  "styles": [
+   "normal"
+  ],
+  "variable": true,
+  "category": "sans-serif",
+  "license": "OFL-1.1"
+ },
+ "tiro-devanagari-hindi": {
+  "id": "tiro-devanagari-hindi",
+  "family": "Tiro Devanagari Hindi",
+  "subsets": [
+   "devanagari",
+   "latin",
+   "latin-ext"
+  ],
+  "weights": [
+   400
+  ],
+  "styles": [
+   "italic",
+   "normal"
+  ],
+  "variable": false,
+  "category": "serif",
+  "license": "OFL-1.1"
+ },
+ "hind": {
+  "id": "hind",
+  "family": "Hind",
+  "subsets": [
+   "devanagari",
+   "latin",
+   "latin-ext"
+  ],
+  "weights": [
+   300,
+   400,
+   500,
+   600,
+   700
+  ],
+  "styles": [
+   "normal"
+  ],
+  "variable": false,
+  "category": "sans-serif",
+  "license": "OFL-1.1"
+ },
+ "poppins": {
+  "id": "poppins",
+  "family": "Poppins",
+  "subsets": [
+   "devanagari",
+   "latin",
+   "latin-ext"
+  ],
+  "weights": [
+   100,
+   200,
+   300,
+   400,
+   500,
+   600,
+   700,
+   800,
+   900
+  ],
+  "styles": [
+   "italic",
+   "normal"
+  ],
+  "variable": false,
+  "category": "sans-serif",
+  "license": "OFL-1.1"
+ },
+ "noto-serif-devanagari": {
+  "id": "noto-serif-devanagari",
+  "family": "Noto Serif Devanagari",
+  "subsets": [
+   "devanagari",
+   "latin",
+   "latin-ext"
+  ],
+  "weights": [
+   100,
+   200,
+   300,
+   400,
+   500,
+   600,
+   700,
+   800,
+   900
+  ],
+  "styles": [
+   "normal"
+  ],
+  "variable": true,
+  "category": "serif",
+  "license": "OFL-1.1"
+ },
+ "source-serif-4": {
+  "id": "source-serif-4",
+  "family": "Source Serif 4",
+  "subsets": [
+   "cyrillic",
+   "cyrillic-ext",
+   "greek",
+   "latin",
+   "latin-ext",
+   "vietnamese"
+  ],
+  "weights": [
+   200,
+   300,
+   400,
+   500,
+   600,
+   700,
+   800,
+   900
+  ],
+  "styles": [
+   "italic",
+   "normal"
+  ],
+  "variable": true,
+  "category": "serif",
+  "license": "OFL-1.1"
+ },
+ "baloo-2": {
+  "id": "baloo-2",
+  "family": "Baloo 2",
+  "subsets": [
+   "devanagari",
+   "latin",
+   "latin-ext",
+   "vietnamese"
+  ],
+  "weights": [
+   400,
+   500,
+   600,
+   700,
+   800
+  ],
+  "styles": [
+   "normal"
+  ],
+  "variable": true,
+  "category": "display",
+  "license": "OFL-1.1"
+ },
+ "nunito": {
+  "id": "nunito",
+  "family": "Nunito",
+  "subsets": [
+   "cyrillic",
+   "cyrillic-ext",
+   "latin",
+   "latin-ext",
+   "vietnamese"
+  ],
+  "weights": [
+   200,
+   300,
+   400,
+   500,
+   600,
+   700,
+   800,
+   900
+  ],
+  "styles": [
+   "italic",
+   "normal"
+  ],
+  "variable": true,
+  "category": "sans-serif",
+  "license": "OFL-1.1"
+ }
+}

@@ -15,7 +15,24 @@ def cache(tmp_path, monkeypatch):
     return tmp_path
 
 
-def test_license_normalising_and_policy():
+@pytest.fixture
+def strict(monkeypatch):
+    monkeypatch.setenv("CONTENTKIT_LICENSE_MODE", "strict")
+
+
+def test_testing_mode_allows_everything_but_records_strict_verdict(cache, monkeypatch):
+    monkeypatch.delenv("CONTENTKIT_LICENSE_MODE", raising=False)
+    assert base.license_mode() == "testing" and base.allowed("by-nc", "client") and base.allowed("unknown", "client")
+    assert not base.allowed("by-nc", "client", mode="strict")
+    monkeypatch.setattr(base, "get_bytes", lambda *a, **k: b"x")
+    p = base.fetch(base.Asset("openverse", "image", "https://x/nc.jpg", title="NC", license="by-nc"))
+    meta = json.loads(open(str(p) + ".license.json").read())
+    assert meta["license"] == "by-nc" and meta["client_ok"] is False and meta["license_mode"] == "testing"
+    monkeypatch.setenv("CONTENTKIT_LICENSE_MODE", "strict")
+    assert not base.allowed("by-nc", "client")
+
+
+def test_license_normalising_and_policy(strict):
     n = base.norm_license
     assert [n("cc0"), n("pdm"), n("by"), n("BY-SA"), n("CC BY-NC 4.0"), n("by-nc-nd"), n("Apache 2.0"), n("OFL-1.1"),
             n("Pexels License"), n("")] == ["cc0", "pdm", "by", "by-sa", "by-nc", "by-nc-nd", "apache-2.0", "ofl",
@@ -24,7 +41,7 @@ def test_license_normalising_and_policy():
     assert base.allowed("template", "meme") and base.allowed("by-nc", "personal") and not base.allowed("unknown", "personal")
 
 
-def test_openverse_parsing_and_filters(monkeypatch):
+def test_openverse_parsing_and_filters(monkeypatch, strict):
     seen = {}
 
     def fake(url, headers=None, ttl=0, data=None):
@@ -49,7 +66,7 @@ def test_fetch_writes_sidecar_and_credits(cache, monkeypatch):
     assert base.credits_for([base.fetch(b)]) == []
 
 
-def test_memegen_escaping():
+def test_memegen_escaping(strict):
     a = providers.memegen_render("drake", ["Cooking at home?", "Momo_House 50% off"])
     assert a.url == "https://api.memegen.link/images/drake/Cooking_at_home~q/Momo__House_50~p_off.png"
     assert a.license == "template" and not a.ok("client") and a.ok("meme")
@@ -63,7 +80,7 @@ def test_emoji_urls():
         emoji._urls("🔥", "nope")
 
 
-def test_icon_search_keeps_client_safe_monochrome(cache, monkeypatch):
+def test_icon_search_keeps_client_safe_monochrome(cache, monkeypatch, strict):
     cols = {"mdi": {"license": {"spdx": "Apache-2.0"}}, "noto": {"license": {"spdx": "Apache-2.0"}, "palette": True},
             "foo": {"license": {"spdx": "CC-BY-NC-4.0"}}, "iconamoon": {"license": {"spdx": "CC-BY-4.0"}}}
 
