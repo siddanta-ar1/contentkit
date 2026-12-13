@@ -611,17 +611,22 @@ def brief(path) -> str:
     else:
         lines.append("music: none")
     counts = Counter()
+    asked = None
     try:
         exp = [video.kits.expand(dict(s)) for s in planned]
         tr2 = [t if t else {"type": "cut"} for t in trans]
-        for name, _at, _v in video._cues(r, exp, tr2, starts):
+        quiet = lambda *a, **k: None          # the SFX policy logs what it trims; the brief only counts
+        for name, _at, _v in video._cues(r, exp, tr2, starts, log=quiet):
             counts[name] += 1
+        asked = len(video._cues(r, exp, tr2, starts, log=quiet, raw=True))
     except Exception:
         for sc in planned:
             for c in sc.get("sfx") or []:
                 counts[c if isinstance(c, str) else c.get("name")] += 1
+    played = sum(counts.values())
+    trimmed = f", {asked - played} trimmed by the SFX policy" if asked is not None and asked > played else ""
     lines.append("sfx cues: " + (", ".join(f"{n} x{c}" for n, c in counts.most_common()) or "none")
-                 + f"  (transition_sfx {r.get('transition_sfx', 'whoosh')})")
+                 + f"  (transition_sfx {r.get('transition_sfx', 'whoosh')}{trimmed})")
     cap = r.get("captions", True)
     lines.append(f"captions: {cap if isinstance(cap, bool) else cap.get('style', 'on')}"
                  + (f"; brand {Path(str(r['brand'])).name}" if r.get("brand") else ""))

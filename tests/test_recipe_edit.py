@@ -119,7 +119,7 @@ def test_brief(recipe):
     assert any("s3" in ln and "b.mp4" in ln and "sfx:pop,whoosh" in ln for ln in lines)
     assert ' 2. "Second line now!"' in out
     assert "music: song.mp3 (volume 0.3)" in out
-    assert "sfx cues:" in out and "pop x1" in out
+    assert "sfx cues:" in out and "whoosh x" in out and "trimmed by the SFX policy" in out   # what will play
     assert len(out) < 2500
 
 
