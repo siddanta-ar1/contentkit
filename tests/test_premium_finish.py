@@ -91,3 +91,11 @@ def test_qa_checks_sar_fix_and_reference(tmp_path):
     assert fixed["sample_aspect_ratio"] == "1:1"
     assert qa.compare_cuts([1.02, 3.0], [1.0, 2.0]) == {"ours": 2, "reference": 2, "matched": 1, "mean_offset_s": 0.02,
                                                         "missed": [2.0], "extra": [3.0]}
+
+
+def test_caption_keyword_span_covers_every_word_across_wrap():
+    rows = premium._caption_rows("नेपालको *सबैभन्दा सुन्दर* ठाउँ", 40, 10_000)
+    assert [(t, hi) for t, _, _, hi in rows[0]] == [("नेपालको", False), ("सबैभन्दा", True), ("सुन्दर", True), ("ठाउँ", False)]
+    wrapped = premium._caption_rows("one two *three four five six* seven eight", 40, 50)
+    assert len(wrapped) == 2
+    assert [t for r in wrapped for t, _, _, hi in r if hi] == ["three", "four", "five", "six"]

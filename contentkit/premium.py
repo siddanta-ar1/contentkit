@@ -144,7 +144,16 @@ def _caption_rows(text, px, max_w):
         lines = [" ".join(words[:cut]), " ".join(words[cut:])]
     else:
         lines = [" ".join(words)]
-    return [[(w.strip("*"), "ui", px, w.startswith("*")) for w in ln.split()] for ln in lines]
+    rows, on = [], False   # a *span* can hold several words and cross the line wrap
+    for ln in lines:
+        row = []
+        for w in ln.split():
+            opens = not on and w.startswith("*")
+            hi = on or opens
+            on = hi and not (w[1:] if opens else w).endswith("*")
+            row.append((w.strip("*"), "ui", px, hi))
+        rows.append(row)
+    return rows
 
 
 def _bezier(p, n=240):
