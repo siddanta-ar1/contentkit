@@ -16,6 +16,8 @@
     - {type: emoji, char: "🔥", set: noto-animated}               # moving emoji (Noto Animated, CC BY)
     - {type: gif, file: dance.gif}                               # any animated GIF/WebP with transparency
     - {type: logo, file: googleplay.svg, text: "Available on Google Play"}   # a brand mark in its own colours
+    - {type: hero, text: "a *taste of*\nkathmandu", style: gold, behind: true}   # premium type: see premium.py
+      (also connector, caption, pill, lightline, glints)
 
 Emoji come from an open set so they look the same everywhere: fluent-3d (default), noto, twemoji, openmoji,
 noto-animated, or `system` for the installed colour-emoji font. Recipes can set `emoji_set:` once.
@@ -31,7 +33,7 @@ from pathlib import Path
 
 from PIL import Image, ImageDraw, ImageFont
 
-from . import typo
+from . import premium, typo
 from .formats import safe_zone
 from .layouts import Page
 
@@ -171,6 +173,8 @@ def _logo(e, w, h, brand, u, size):
 def draw(e, w, h, brand):
     """The element as an RGBA image (before animation)."""
     t = e["type"]
+    if t in premium.TYPES:
+        return premium.draw(e, w, h, brand)
     u = w / 100
     size = float(e.get("size", DEFAULT_SIZE.get(t, 0.3)))
     accent, ink, paper = e.get("color", brand.accent), brand.ink, brand.paper
@@ -341,7 +345,8 @@ def _expand(elements, dur):
 def _anim(e, at):
     """(scale expr or None, x offset expr, y offset expr) in overlay/scale time t."""
     T = f"max(t-{at:.3f},0)"
-    a = e.get("anim", {"sparkles": "fade", "confetti": "fall", "rec": "none", "arrow": "slide"}.get(e["type"], "pop"))
+    a = e.get("anim", {"sparkles": "fade", "confetti": "fall", "rec": "none", "arrow": "slide",
+                       **premium.DEFAULT_ANIM}.get(e["type"], "pop"))
     if a == "pop":
         return f"if(lt({T},0.12),0.35+0.85*{T}/0.12,if(lt({T},0.22),1.2-2*({T}-0.12),1))", "0", "0"
     if a == "slide":
@@ -378,6 +383,8 @@ def overlay_graph(scene, w, h, fps, dur, brand, platform, work, i, last, n_in):
     for k, e in enumerate(_expand(scene.get("elements") or [], dur)):
         if e["type"] == "emoji" and "set" not in e and scene.get("emoji_set"):
             e = {**e, "set": scene["emoji_set"]}
+        if e["type"] in premium.TYPES and "style" not in e and scene.get("premium"):
+            e = {**e, "style": scene["premium"]}
         at = float(e.get("at", 0))
         until = min(float(e.get("until", dur)), dur)
         moving = _moving_file(e)
@@ -387,26 +394,28 @@ def overlay_graph(scene, w, h, fps, dur, brand, platform, work, i, last, n_in):
             f = f"[{n_in}:v]fps={fps},setpts=PTS-STARTPTS+{at:.3f}/TB,format=rgba,scale={px}:-2"
         else:
             img = draw(e, w, h, brand)
+            if e.get("behind"):
+                img = premium.behind(img, e, scene, at, w, h)
             png = Path(work) / f"el_{i:03d}_{k}.png"
             img.save(png)
             inputs += ["-loop", 1, "-framerate", fps, "-t", dur, "-i", png]
             f = f"[{n_in}:v]format=rgba"
         sc, dx, dy = _anim(e, at)
-        if e.get("anim") == "fade" or e["type"] == "sparkles":
+        if e.get("anim", premium.DEFAULT_ANIM.get(e["type"])) == "fade" or e["type"] == "sparkles":
             f += f",fade=t=in:st={at:.3f}:d=0.25:alpha=1"
         if until < dur - 0.05:
             f += f",fade=t=out:st={max(until - 0.12, at):.3f}:d=0.12:alpha=1"
         if sc:   # last: frame-size-changing scale must come after every fixed-size filter
             f += f",scale=w='max(2,trunc(iw*({sc})/2)*2)':h=-2:eval=frame"
         f += f"[el{n_in}]"
-        if e["type"] in ("sparkles", "rec"):
+        if e["type"] in ("sparkles", "rec", *premium.FULL_FRAME):
             x, y = "0", "0"
             enable = f"between(t,{at:.3f},{until:.3f})" + (f"*lt(mod(t-{at:.3f},0.9),0.6)" if e["type"] == "sparkles" else "")
         elif e["type"] == "confetti":
             x, y = "0", f"-h+(H+h)*min(max(t-{at:.3f},0)/{max(until - at, 0.5):.3f},1)"
             enable = f"between(t,{at:.3f},{until:.3f})"
         else:
-            px, py = e.get("pos", DEFAULT_POS.get(e["type"], (0.5, 0.5)))
+            px, py = e.get("pos", DEFAULT_POS.get(e["type"], premium.DEFAULT_POS.get(e["type"], (0.5, 0.5))))
             x, y = f"{px}*W-w/2+({dx})", f"{py}*H-h/2+({dy})"
             enable = f"between(t,{at:.3f},{until:.3f})"
         graph.append(f"{f};{last}[el{n_in}]overlay=x='{x}':y='{y}':eval=frame:enable='{enable}'[elo{n_in}]")

@@ -815,6 +815,8 @@ def render_format(recipe, fmt_name, out, work, brand, voice_pack, log=print, gri
     scenes = [kits.expand(s) for s in scenes]
     for s in scenes:
         s.setdefault("emoji_set", recipe.get("emoji_set", "fluent-3d"))
+        if recipe.get("premium"):   # premium type style for the whole recipe (premium.py)
+            s.setdefault("premium", recipe["premium"])
     _read_footage(recipe, scenes, trans, w, h, log)
     for k in range(1, len(scenes)):           # edge transitions are drawn into both neighbouring clips
         if trans[k].get("edge"):
@@ -874,7 +876,7 @@ def render_format(recipe, fmt_name, out, work, brand, voice_pack, log=print, gri
         # line thickness, and FFmpeg 7+ rejects the zero width it evaluates to at startup.
         vf.append(f"split[pbase][pb];[pb]crop=iw:{bar}:0:{y},drawbox=x=0:y=0:w=iw:h=ih:color={brand.accent}@1:t=fill[pbar];"
                   f"[pbase][pbar]overlay=x='-W+W*t/{total:.3f}':y={y}:eval=frame")
-    vf.append("format=yuv420p")
+    vf.append("setsar=1,format=yuv420p")   # square pixels always: a stray SAR makes players letterbox the reel
 
     out = Path(out).resolve()
     out.parent.mkdir(parents=True, exist_ok=True)
