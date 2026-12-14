@@ -152,6 +152,10 @@ within a second. Cut so the payoff is the last thing; don't explain the joke on 
 - **Elements:** `elements: [{type: price, text: "Rs 1,999", was: "Rs 2,499", at: 0.3, pos: auto}]`:
   sticker, emoji, price, check, cross, stars, pin, follow, subscribe, like, speech, arrow, countdown,
   sparkles, confetti, rec. `pos: auto` puts it in the emptiest spot, off faces and captions.
+- **Premium type** (pitch / premium brand reels): `premium: gold` once (electric-blue, amber, brand), then
+  elements `hero` (`text: "a *taste of*\nkathmandu"`, `behind: true` to tuck it behind the subject), `connector`,
+  `caption` (`*keyword*` glows), `pill` (`num: "01"`), `lightline`, `glints`. One or two hero words per beat,
+  one accent; full spec in the README's "Premium type" section.
 - **Meme kits:** `kit: fail` or `kit: {name: pov, text: "..."}`: dramatic-zoom, reaction, to-be-continued,
   fail, win, deep-fry, glitch-hit, slowmo, plot-twist, pov, nobody-me, time-skip. A `zoom_to` without
   `focus` aims at the biggest face.
@@ -252,6 +256,9 @@ A carousel is a recipe with `slides:` (each slide picks a `layout`). Always look
 | Edit a talking clip by editing its transcript | `contentkit textcut take.mp4` -> delete lines in `take.transcript.txt` -> `contentkit textcut take.mp4 --apply --fillers --srt` |
 | Just drop um / uh and long pauses | `contentkit textcut take.mp4 --fillers` |
 | Clean a voice recording | `contentkit clean take.wav --master` |
+| Polish an ElevenLabs take / write v3 direction | `contentkit voice polish take.mp3 -o take.wav`; `contentkit voice direction script.txt` (`--tags` for the cheat sheet) |
+| 16:9 shot going into a 9:16 reel looks soft | `contentkit enhance shot.mp4 --for 9:16 --start S --duration D` (`--upscale fal --max-usd 1` only if the user OKs spend) |
+| Check a finished reel before it goes out | `contentkit qa final.mp4 [--reference refs/name] [--fix-sar]` |
 | Nepali/English voiceover with feeling | write per-line direction (`[warm]`, `[excited 1.3]`, `*word*`, `...`) per `docs/emotional-voice-scripts.md`, `contentkit tts --check @s.txt`, then `contentkit tts @s.txt --voice maya` |
 | Captions on any video | `contentkit captions video.mp4 --style pop --srt` |
 | Check platform UI overlap | `contentkit safezone frame.jpg` |

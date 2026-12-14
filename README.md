@@ -796,6 +796,50 @@ Pixel insets at 1080×1920 (scaled for other sizes):
 These are industry measurements of the app UIs, not published platform specs, and the
 apps change. Check a test upload on a phone before a campaign ships.
 
+## Premium type, shot enhance and delivery QA
+
+The "super premium" reel look as recipe elements (`contentkit/premium.py`): massive ultra-heavy sans hero words
+(Poppins Black), small italic-serif connectors (Instrument Serif Italic), one glowing accent, thin glowing
+light-lines, pixel glints, pill tags and caption lines with a highlighted keyword. Devanagari words switch to Mukta
+ExtraBold. Poppins and Mukta are fetched once from Fontsource on first use.
+
+```yaml
+premium: gold                     # gold | electric-blue | amber | brand (brand.yaml accent, the default)
+scenes:
+  - video: dish.mp4
+    elements:
+      - {type: hero, text: "a *taste of*\nkathmandu", at: 0.2, behind: true}   # *x* = serif connector in the stack
+      - {type: hero, text: "live\nkitchen", sizes: [1, 0.45], accent: false}  # per-line sizes, ivory
+      - {type: connector, text: "above the", pos: [0.5, 0.27]}
+      - {type: caption, text: "modern *Asian* in the city centre", at: 0.5}   # *keyword* takes the accent + glow
+      - {type: pill, text: "Thamel Kitchen", num: "01"}                       # num: accent disc, else pixel bullet
+      - {type: lightline, pts: [[-0.04, 0.5], [0.35, 0.56], [0.8, 0.2], [1.04, 0.12]]}
+      - {type: glints, pos: [0.5, 0.36], spread: 0.3}
+```
+
+`size` is the font size as a share of the frame width (hero 0.24, connector 0.095, caption 0.05, pill 0.032);
+words shrink to stay inside x 90-990. `behind: true` tucks a word behind the subject using a mask from Apple Vision
+(macOS 14+, pyobjc) or else Depth-Anything-V2-Small (if `transformers` is installed); it only tucks while every
+letter keeps at least 85% of its ink visible, otherwise the word stays in front. The mask comes from the frame where
+the word lands, so it suits holds, not a subject that moves a lot.
+
+```bash
+contentkit voice polish take.mp3 -o take.wav       # ElevenLabs take: EQ, 2.5:1 compression, -16 LUFS / -1.5 dBTP
+contentkit voice direction script.txt              # [excited 1.5] / [calm 0.5] / *word* -> v3 [shouting] / [whispers] / WORD
+contentkit voice direction --tags                  # v3 tag cheat sheet (excited, shouting, whispers, sighs ...)
+contentkit enhance wide.mp4 --for 9:16 --start 12.4 --duration 2.1 [--upscale off|local|fal] [--max-usd 1]
+contentkit qa final.mp4 [--reference refs/name] [--fix-sar]
+```
+
+- **enhance** extracts only the span you need; when the 9:16 crop must be enlarged more than 1.3x it upscales
+  first (`local`: realesrgan-ncnn-vulkan if on PATH, else lanczos; `fal`: fal.ai ByteDance video upscaler or
+  Recraft crisp for images, needs `FAL_KEY`, refuses above `--max-usd`, logs to `~/.contentkit/spend.jsonl`),
+  then crops around `--focus`, sharpens lightly (CAS 0.25) and writes square pixels. Paid calls only with `--upscale fal`.
+- **qa** checks 1080x1920, SAR 1:1 (`--fix-sar` writes `<video>_sar1.mp4`, lossless for H.264/HEVC), -14 ±1 LUFS,
+  true peak <= -1 dBTP and black frames; writes `contact.jpg` and `qa.json` and exits 1 on a failure. With
+  `--reference` (a `reference analyze` folder, its `analysis.json`, or a video) it also writes `side-by-side.jpg`
+  and matches our cuts to the reference's within 2 frames. Every `contentkit video` render now ends in `setsar=1`.
+
 ## Proof sheets
 
 ```bash
@@ -818,6 +862,9 @@ contentkit proof out/carousel --cols 5 --title "Brew guide"               # boar
 | `master` | Two-pass loudness master |
 | `captions` | Burn styled captions onto any video; `--style`, `--srt` |
 | `proof` | Contact sheet for a video or a board of images |
+| `voice` | `polish` an ElevenLabs take; `direction` a directed script -> v3 audio tags |
+| `enhance` | Upscale a shot before the 9:16 crop (`--upscale off/local/fal`, `--max-usd`) |
+| `qa` | Delivery checks + contact sheet; `--reference` side-by-side and cut timing; `--fix-sar` |
 | `safezone` | Platform UI overlay on an image or video frame |
 | `looks` | List, preview, or export looks as `.cube` |
 | `layouts` | List layouts (11: 7 design + 4 meme/funny) |
