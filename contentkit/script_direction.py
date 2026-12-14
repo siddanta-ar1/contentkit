@@ -281,3 +281,44 @@ def auto_direct(text, base="neutral"):
         tag = f"[{e}{'' if abs(k - 1) < 0.01 else f' {k:g}'}{'' if s['pace'] == 1 else ' slow' if s['pace'] < 1 else ' fast'}]"
         lines.append(f"{tag} {s['text']}" + (f" (pause {s['pause']:g})" if s["pause"] is not None else ""))
     return "\n".join(lines)
+
+
+# --- ElevenLabs v3 ------------------------------------------------------------------------------------------------
+# v3 reads free-form audio tags in square brackets, CAPS as emphasis and "..." as a beat. These tags are the ones
+# that reliably change delivery; others ([sarcastic], [curious], [mischievously]) work too and pass through as written.
+V3_TAGS = {"excited": "lifted, faster, smiling energy (hooks, reveals, offers)",
+           "shouting": "full voice: one short line at most (a CTA punch), never a whole paragraph",
+           "whispers": "close, breathy secret (\"here's the thing...\"); keep it to a few words",
+           "sighs": "an audible sigh before the line: relief, tired, \"finally\"",
+           "laughs": "a light laugh; [chuckles] is smaller", "exhales": "a breath out, a reset between ideas",
+           "sad": "softer, slower, lower", "angry": "hard consonants, clipped", "happily": "bright and warm",
+           "warmly": "friendly, close", "calmly": "even and unhurried", "nervously": "hesitant, quicker breath",
+           "surprised": "pitch up on the key word", "curious": "rising, questioning"}
+EMOTION_V3 = {"warm": "warmly", "happy": "happily", "excited": "excited", "sad": "sad", "calm": "calmly",
+              "urgent": "excited", "surprised": "surprised", "angry": "angry", "worried": "nervously",
+              "inspiring": "excited", "serious": "calmly"}
+
+
+def to_v3(text):
+    """A directed script ([excited 1.3] lines, *emphasis*, (pause 0.8)) as ElevenLabs v3 text: emotions become v3 tags
+    (pushed excited/angry -> [shouting], quiet calm -> [whispers]), *word* -> WORD, pauses -> "...". Native v3 tags
+    ([sighs], [whispers] ...) are kept as written; comments are dropped."""
+    def tag(m):
+        if m.group(1) is None:
+            return "..."
+        words = [w for w in re.split(r"[\s,;/]+", m.group(1).strip()) if w]
+        if not words or words[0].lower() in ("pause", "beat", "रोक"):
+            return "..."
+        if emotion_of(words[0]) is None:   # not ours: a native v3 tag
+            return m.group(0)
+        e = emotion_of(words[0])
+        k = next((float(w) for w in words[1:] if re.fullmatch(r"[0-9]*\.?[0-9]+", w)), 1.0)
+        if e in ("excited", "angry", "urgent") and k >= 1.4:
+            return "[shouting]"
+        if e == "calm" and k <= 0.6:
+            return "[whispers]"
+        return f"[{EMOTION_V3[e]}]" if e in EMOTION_V3 else ""
+    lines = [ln for ln in text.split("\n") if not ln.strip().startswith("#")]
+    out = _TAG.sub(tag, "\n".join(lines))
+    out = re.sub(r"\*([^*]+)\*", lambda m: m.group(1).upper(), out)
+    return re.sub(r"[ \t]+", " ", out).strip()

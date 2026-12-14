@@ -30,6 +30,19 @@ def clean_voice(src, out, strength="normal"):
     return Path(out)
 
 
+# Polish for already-clean TTS takes (ElevenLabs): rumble cut, a little less boom, presence and air, gentle 2.5:1
+# compression, then loudnorm to -16 LUFS / -1.5 dBTP so the take sits ready under music before the final master.
+POLISH_CHAIN = ("highpass=f=75,equalizer=f=220:t=q:w=1.2:g=-1.5,equalizer=f=3400:t=q:w=1.0:g=2.5,"
+                "equalizer=f=9000:t=h:w=1:g=1.2,acompressor=threshold=-20dB:ratio=2.5:attack=8:release=120:makeup=2,"
+                "loudnorm=I=-16:TP=-1.5:LRA=7")
+
+
+def polish_voice(src, out):
+    """POLISH_CHAIN on a voice take -> 48 kHz WAV (or whatever `out`'s extension says)."""
+    ff.run(["-i", src, "-af", f"{POLISH_CHAIN},aresample={ENCODE['audio_rate']}", "-ar", ENCODE["audio_rate"], out])
+    return Path(out)
+
+
 def measure(src, target=LOUDNESS):
     """EBU R128 first pass. Returns loudnorm's measured values."""
     proc = subprocess.run(

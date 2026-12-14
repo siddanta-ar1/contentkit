@@ -51,8 +51,8 @@ def _sheet(tiles, captions, title, subtitle, cols, brand, tile_w):
 def video_sheet(src, out, count=12, cols=None, brand=None):
     src = Path(src)
     brand = load_brand(brand)
-    total = ff.duration(src)
     v = next(s for s in ff.probe(src)["streams"] if s["codec_type"] == "video")
+    total = float(v.get("duration") or ff.duration(src))   # the picture can end before the audio
     vertical = v["height"] > v["width"]
     cols = cols or (6 if vertical else 4)
     tile_w = 260 if vertical else 420

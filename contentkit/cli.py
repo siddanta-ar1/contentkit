@@ -3,7 +3,8 @@
 Design      poster, post, print, looks, layouts, brand, safezone
 Plan        shotlist, hooks, reference, reverse, places
 Video       video, recipe, edit, template, cut, textcut, captions, proof, analyze
-Audio       beats, clean, master, tts, sfx
+Audio       beats, clean, master, tts, sfx, voice
+Finish      enhance, qa
 Clipping    clip, drive
 Learning    study
 Assets      fetch, canva, formats, sources, find, icon, meme, font, ui, palette
@@ -175,6 +176,35 @@ def cmd_clean(a):
     if a.master:
         print(master(out, out.with_name(out.stem + "_mastered.wav")))
     print(out)
+
+
+def cmd_voice(a):
+    if a.action == "polish":
+        from .audio import polish_voice
+        print(polish_voice(a.input, a.output or Path(a.input).with_name(Path(a.input).stem + "_polished.wav")))
+    else:
+        from .script_direction import V3_TAGS, to_v3
+        if a.tags:
+            for tag, use in V3_TAGS.items():
+                print(f"[{tag}]".ljust(14) + use)
+        if a.input:
+            text = to_v3(Path(a.input).read_text())
+            if a.output:
+                Path(a.output).write_text(text + "\n")
+            else:
+                print(text)
+
+
+def cmd_enhance(a):
+    from .enhance import enhance
+    out = a.output or str(Path(a.input).with_name(Path(a.input).stem + "_enhanced" + Path(a.input).suffix))
+    enhance(a.input, out, a.fmt, a.upscale, a.max_usd, a.start, a.duration, tuple(a.focus), a.sharpen)
+
+
+def cmd_qa(a):
+    from .qa import qa
+    if not qa(a.video, a.output, a.reference, a.fix_sar)["ok"]:
+        raise SystemExit(1)
 
 
 def cmd_master(a):
@@ -870,6 +900,32 @@ def main(argv=None):
     s.add_argument("-o", "--output")
     s.add_argument("--lufs", type=float, default=-14)
     s.add_argument("--tp", type=float, default=-1.0)
+
+    s = cmd("voice", cmd_voice, "voice takes: `polish` (EQ, gentle compression, -16 LUFS) or `direction` (a directed "
+            "script as ElevenLabs v3 text with [excited]/[shouting]/[whispers]/[sighs] tags)")
+    s.add_argument("action", choices=["polish", "direction"])
+    s.add_argument("input", nargs="?", help="polish: audio file; direction: script .txt")
+    s.add_argument("-o", "--output")
+    s.add_argument("--tags", action="store_true", help="direction: print the v3 tag cheat sheet")
+
+    s = cmd("enhance", cmd_enhance, "upscale a shot before cropping it to 9:16 (or any format), then sharpen")
+    s.add_argument("input", help="video or image")
+    s.add_argument("-o", "--output")
+    s.add_argument("--for", dest="fmt", default="9:16", help="9:16 | 1:1 | 4:5 | 16:9 or a format name (default 9:16)")
+    s.add_argument("--upscale", default="local", choices=["local", "fal", "off"],
+                   help="local: realesrgan if installed, else lanczos (default); fal: paid AI upscale; off")
+    s.add_argument("--max-usd", type=float, default=1.0, help="fal: refuse above this estimate (default 1)")
+    s.add_argument("--start", type=float, default=0.0, help="video: first second to use")
+    s.add_argument("--duration", type=float, help="video: seconds to use (default: to the end)")
+    s.add_argument("--focus", type=float, nargs=2, default=[0.5, 0.5], metavar=("X", "Y"), help="crop centre 0-1")
+    s.add_argument("--sharpen", type=float, default=0.25, help="CAS strength 0-1 (default 0.25)")
+
+    s = cmd("qa", cmd_qa, "delivery QA: 1080x1920, SAR 1:1, -14 LUFS / -1 dBTP, black frames, contact sheet; "
+            "--reference adds a side-by-side sheet and cut timing")
+    s.add_argument("video")
+    s.add_argument("-o", "--output", help="folder for qa.json and sheets (default <video>_qa)")
+    s.add_argument("--reference", help="`reference analyze` folder, its analysis.json, or a video")
+    s.add_argument("--fix-sar", action="store_true", help="write <video>_sar1.mp4 with square pixels if needed")
 
     s = cmd("proof", cmd_proof, "client review sheet: timecoded frames of a video, or a board of images")
     s.add_argument("inputs", nargs="+")
