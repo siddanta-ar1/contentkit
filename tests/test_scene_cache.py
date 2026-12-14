@@ -68,3 +68,9 @@ def test_no_cache_env_and_trim(tmp_path, cache, monkeypatch):
     monkeypatch.setattr(video, "CACHE_MB", 0)
     video._cache_trim()
     assert not list(cache.glob("*.mkv"))
+
+
+def test_output_without_extension_becomes_mp4(tmp_path, cache):
+    got = video.render_video(_recipe(["A"]), tmp_path / "out" / "name", log=lambda *_: None)
+    assert got == (tmp_path / "out" / "name.mp4").resolve() and got.stat().st_size > 0
+

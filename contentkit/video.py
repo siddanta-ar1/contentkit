@@ -927,6 +927,9 @@ def placeholders(node, path=""):
     return [f"{path}: {node}"] if isinstance(node, str) and re.search(r"<[^<>\n]{2,}>", node) else []
 
 
+VIDEO_EXTS = (".mp4", ".mov", ".m4v", ".mkv")
+
+
 def render_video(recipe, out, workdir=None, log=print):
     """Render one video, or every format in `deliver:` (out is then a folder or base name).
     Intermediates (~200 MB per minute of video) go to `workdir` if given and are kept;
@@ -934,6 +937,10 @@ def render_video(recipe, out, workdir=None, log=print):
     left = placeholders(recipe)
     if left:
         raise SystemExit("Fill these before rendering:\n  " + "\n  ".join(left[:20]))
+    out = Path(out)
+    if not recipe.get("deliver") and out.suffix.lower() not in VIDEO_EXTS:   # fail now, not at the final mux
+        out = out.with_name(out.name + ".mp4")
+        log(f"output: {out}")
     if workdir:
         return _render_video(recipe, out, Path(workdir).resolve(), log)
     with tempfile.TemporaryDirectory(prefix="contentkit-") as tmp:
