@@ -9,6 +9,7 @@ import subprocess
 
 from pathlib import Path
 
+from . import ff
 from .fonts import family, is_italic, weight
 
 
@@ -20,7 +21,7 @@ def _model(name):
     if name not in _MODELS:
         import os
         from faster_whisper import WhisperModel
-        threads = int(os.environ.get("CONTENTKIT_THREADS") or os.cpu_count() or 4)
+        threads = int(os.environ.get("CONTENTKIT_THREADS") or ff.jobs())
         _MODELS[name] = WhisperModel(name, device="cpu", compute_type="int8", cpu_threads=threads)
     return _MODELS[name]
 

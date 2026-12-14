@@ -42,3 +42,16 @@ def test_master_is_minus_14_lufs(tmp_path):
     assert loud["integrated_lufs"] == pytest.approx(LOUDNESS["I"], abs=0.5)
     assert LOUDNESS["I"] == -14
     assert loud["true_peak_dbtp"] <= LOUDNESS["TP"] + 0.2
+
+
+def test_ffmpeg_threads_bounded_and_niced(monkeypatch):
+    import types
+    seen = {}
+    monkeypatch.setattr(ff.subprocess, "run", lambda cmd, **k: seen.update(cmd=cmd, **k) or types.SimpleNamespace(returncode=0))
+    monkeypatch.setattr(ff.os, "cpu_count", lambda: 16)
+    monkeypatch.delenv("CONTENTKIT_JOBS", raising=False)
+    assert ff.jobs() == 14
+    monkeypatch.setenv("CONTENTKIT_JOBS", "3")
+    ff.run(["-i", "in.mp4", "-c:v", "libx264", "out.mp4"])
+    assert seen["cmd"][-3:] == ["-threads", "3", "out.mp4"] and seen["cmd"][5:9] == ["-filter_threads", "3", "-filter_complex_threads", "3"]
+    assert seen["preexec_fn"] is not None

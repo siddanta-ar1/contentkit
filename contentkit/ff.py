@@ -21,10 +21,18 @@ def require(binary):
         raise SystemExit(f"'{binary}' not found on PATH. Install it (e.g. sudo apt install {binary}).")
 
 
+def jobs():
+    """CPU budget for one render: $CONTENTKIT_JOBS, else all cores but two (ssh and the desktop stay usable)."""
+    return max(1, int(os.environ.get("CONTENTKIT_JOBS") or (os.cpu_count() or 4) - 2))
+
+
 def run(args, cwd=None):
     require("ffmpeg")
-    cmd = ["ffmpeg", "-hide_banner", "-loglevel", "error", "-y", *map(str, args)]
-    proc = subprocess.run(cmd, cwd=cwd, capture_output=True, text=True)
+    n = str(jobs())   # unbounded, x264 + filters take ~1.5 threads per core each: two renders hit load ~29
+    cmd = ["ffmpeg", "-hide_banner", "-loglevel", "error", "-y", "-filter_threads", n, "-filter_complex_threads", n,
+           *map(str, args[:-1]), "-threads", n, str(args[-1])]   # -threads before the output: the encoder's limit
+    proc = subprocess.run(cmd, cwd=cwd, capture_output=True, text=True,
+                          preexec_fn=(lambda: os.nice(10)) if os.name == "posix" else None)
     if proc.returncode != 0:
         raise RuntimeError(f"ffmpeg failed:\n{' '.join(cmd)}\n{proc.stderr.strip()}")
 
