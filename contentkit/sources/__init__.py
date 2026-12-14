@@ -60,6 +60,9 @@ def find(kind, query, n=10, use="client", source=None, **kw):
             break
     if not out and errors:
         raise SourceError("; ".join(errors))
+    missing = [KEYS[p] for p in names if not available(p)]
+    if not out and len(missing) == len(names):   # every provider skipped: say why instead of returning nothing
+        raise SourceError(f"no {kind} provider is set up: put {' or '.join(missing)} in ~/.contentkit/keys.env")
     return out[:n]
 
 

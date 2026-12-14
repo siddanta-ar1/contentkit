@@ -45,11 +45,12 @@ class SourceError(RuntimeError):
 
 
 def key(env):
-    """An API key from the environment or ~/.contentkit/keys.env (KEY=value lines), or None."""
+    """An API key from the environment or ~/.contentkit/keys.env / secrets.env (KEY=value lines), or None."""
     if os.environ.get(env):
         return os.environ[env]
-    f = Path.home() / ".contentkit" / "keys.env"
-    if f.exists():
+    for f in (Path.home() / ".contentkit" / "keys.env", Path.home() / ".contentkit" / "secrets.env"):
+        if not f.exists():
+            continue
         for line in f.read_text().splitlines():
             k, _, v = line.partition("=")
             if k.strip() == env and v.strip():

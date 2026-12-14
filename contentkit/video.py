@@ -970,9 +970,12 @@ def resolve_sources(recipe, log=print):
     used = []
 
     def one(spec, kind, secs=0.0):
-        hits = sources.find(kind, spec["search"], n=12, use=spec.get("use", use), source=spec.get("source"),
-                            **({"orientation": "portrait" if vertical else "landscape"}
-                               if spec.get("source") in ("pexels", "unsplash") else {}))
+        try:
+            hits = sources.find(kind, spec["search"], n=12, use=spec.get("use", use), source=spec.get("source"),
+                                **({"orientation": "portrait" if vertical else "landscape"}
+                                   if spec.get("source") in ("pexels", "unsplash") else {}))
+        except sources.SourceError as e:
+            raise SystemExit(str(e))
         if not hits:
             raise SystemExit(f"no {kind} found for '{spec['search']}' that `use: {use}` allows")
         path, a, last = None, None, None

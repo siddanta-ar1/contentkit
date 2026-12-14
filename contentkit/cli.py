@@ -692,6 +692,8 @@ def cmd_find(a):
         hits = sources.find(a.kind, a.query, n=a.n, use=a.use, source=a.source)
     except sources.SourceError as e:
         raise SystemExit(str(e))
+    if not hits:
+        raise SystemExit(f"no {a.kind} results for '{a.query}' that --use {a.use} allows")
     for k, h in enumerate(hits):
         if h.trademark:
             print(f"{k:>2}  {h.source:<10} trademark  {h.title[:50]}  ({h.extra['license_text']})\n    {h.url}")

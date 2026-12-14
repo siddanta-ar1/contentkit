@@ -144,3 +144,15 @@ def test_recipe_search_resolves_to_files(monkeypatch, tmp_path):
     r = {"format": "reel", "scenes": [{"image": {"search": "temple at dawn"}, "duration": 2}]}
     used = video.resolve_sources(r, log=lambda *_: None)
     assert r["scenes"][0]["image"] == str(tmp_path / "t.jpg") and used == [str(tmp_path / "t.jpg")]
+
+
+def test_find_says_which_key_is_missing_and_reads_secrets_env(tmp_path, monkeypatch):
+    from contentkit import sources
+    monkeypatch.setenv("HOME", str(tmp_path))
+    for env in ("PEXELS_API_KEY", "PIXABAY_API_KEY"):
+        monkeypatch.delenv(env, raising=False)
+    with pytest.raises(sources.SourceError, match="PEXELS_API_KEY or PIXABAY_API_KEY"):
+        sources.find("video", "ocean")
+    (tmp_path / ".contentkit").mkdir()
+    (tmp_path / ".contentkit" / "secrets.env").write_text("PEXELS_API_KEY=abc\n")
+    assert base.key("PEXELS_API_KEY") == "abc"
