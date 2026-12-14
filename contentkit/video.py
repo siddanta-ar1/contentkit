@@ -736,8 +736,10 @@ def _cues(recipe, scenes, trans, starts, grid=None, log=print, raw=False):
 
 # --- render ---------------------------------------------------------------------------
 
-def _caption_cfg(recipe, brand):
-    cap = recipe.get("captions", True)
+def _caption_cfg(recipe, brand, scenes=()):
+    # premium `caption` elements already carry the words: whisper captions on top would be a second layer
+    premium_caps = any(isinstance(e, dict) and e.get("type") == "caption" for s in scenes for e in s.get("elements") or [])
+    cap = recipe.get("captions", not premium_caps)
     cap = {"enabled": cap} if isinstance(cap, bool) else dict(cap)
     return {**(brand.captions or {}), **cap}
 
@@ -825,7 +827,9 @@ def render_format(recipe, fmt_name, out, work, brand, voice_pack, log=print, gri
     if voice and voice_len + delay > total + 0.05:
         log(f"warning: voiceover ({voice_len:.1f}s) runs past the edit ({total:.1f}s) and will be cut")
 
-    cap = _caption_cfg(recipe, brand)
+    cap = _caption_cfg(recipe, brand, scenes)
+    if words and "captions" not in recipe and not cap["enabled"]:
+        log(f"  [{fmt_name}] auto captions off: premium caption elements carry the text (set `captions:` to force)")
     show_caps = bool(cap.get("enabled", True) and words)
     style = cap.get("style", "pop")
     cap_size = round(w * STYLES[style]["size"])

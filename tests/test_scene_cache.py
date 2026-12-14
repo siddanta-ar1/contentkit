@@ -74,3 +74,10 @@ def test_output_without_extension_becomes_mp4(tmp_path, cache):
     got = video.render_video(_recipe(["A"]), tmp_path / "out" / "name", log=lambda *_: None)
     assert got == (tmp_path / "out" / "name.mp4").resolve() and got.stat().st_size > 0
 
+
+def test_premium_caption_elements_turn_auto_captions_off():
+    brand = video.load_brand(None)
+    scenes = [{"elements": [{"type": "caption", "text": "a *b c*"}]}]
+    assert video._caption_cfg({}, brand, scenes)["enabled"] is False
+    assert video._caption_cfg({"captions": True}, brand, scenes)["enabled"] is True
+    assert video._caption_cfg({}, brand, [{"elements": [{"type": "pill", "text": "x"}]}])["enabled"] is True
